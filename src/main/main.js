@@ -1,12 +1,16 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, screen, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, screen, Tray, Menu, nativeImage, globalShortcut, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const smtc = require('./smtc');
 const DiscordRPC = require('./discord-rpc');
+const SmartLightsBridge = require('./smart-lights');
 
-// Prevent GPU disk cache lock contention on Windows
-app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
-app.commandLine.appendSwitch('disable-http-cache');
+// Dedicated per-user GPU & shader cache dir (avoids Windows portable lock contention
+// while preserving fast compiled WebGL MilkDrop & NEON shaders across launches!)
+try {
+  const cacheDir = path.join(app.getPath('userData'), 'gpu-cache-v3');
+  app.commandLine.appendSwitch('disk-cache-dir', cacheDir);
+} catch (e) {}
 
 // Linux / Bazzite Wayland & PipeWire Audio Capture support
 if (process.platform === 'linux') {
@@ -19,9 +23,13 @@ let isAlwaysOnTop = true;
 let isPipMode = false;
 let isSnapEnabled = true;
 let isSnapping = false;
-const discordRpc = new DiscordRPC();
+let globalHotkeysEnabled = false;
+let saveBoundsTimer = null;
 
-// Persistent Window Bounds Storage
+const discordRpc = new DiscordRPC();
+const smartLights = new SmartLightsBridge();
+
+// Persistent Window Bounds Storage (async-debounced to eliminate drag/resize stutter)
 const boundsFilePath = path.join(app.getPath('userData'), 'window-bounds.json');
 
 function loadSavedBounds() {
@@ -33,10 +41,12 @@ function loadSavedBounds() {
   return null;
 }
 
-function saveBounds(bounds) {
-  try {
-    fs.writeFileSync(boundsFilePath, JSON.stringify(bounds), 'utf8');
-  } catch (e) {}
+function scheduleSaveBounds(bounds) {
+  if (!bounds) return;
+  clearTimeout(saveBoundsTimer);
+  saveBoundsTimer = setTimeout(() => {
+    fs.promises.writeFile(boundsFilePath, JSON.stringify(bounds), 'utf8').catch(() => {});
+  }, 300);
 }
 
 let savedCustomBounds = loadSavedBounds();
@@ -69,13 +79,45 @@ function getTrayIcon() {
   return null;
 }
 
+function notifyVisibility(isVisible) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('window-visibility-change', !!isVisible);
+  }
+}
+
+function registerGlobalHotkeys(enabled) {
+  globalHotkeysEnabled = !!enabled;
+  try {
+    globalShortcut.unregisterAll();
+  } catch (e) {}
+
+  if (!globalHotkeysEnabled) return false;
+
+  const bind = (accel, channel) => {
+    try {
+      globalShortcut.register(accel, () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('global-hotkey', channel);
+        }
+      });
+    } catch (e) {}
+  };
+
+  bind('CommandOrControl+Alt+Space', 'next-preset');
+  bind('CommandOrControl+Alt+V', 'toggle-mini');
+  bind('CommandOrControl+Alt+F', 'toggle-favorite');
+  bind('CommandOrControl+Alt+Right', 'next-track');
+  bind('CommandOrControl+Alt+Left', 'prev-track');
+  return true;
+}
+
 function createTray() {
   if (tray) return;
   const icon = getTrayIcon();
   if (!icon) return;
 
   tray = new Tray(icon);
-  tray.setToolTip('VibeAmp • Desktop Audio Visualizer');
+  tray.setToolTip('VibeAmp v3.0 NEON • Desktop Audio Visualizer');
 
   const contextMenu = Menu.buildFromTemplate([
     {
@@ -140,7 +182,7 @@ function applyMagneticSnapping() {
   try {
     const bounds = mainWindow.getBounds();
     const displays = screen.getAllDisplays();
-    const SNAP_THRESHOLD = 36; // Snappy 36px magnetic attraction
+    const SNAP_THRESHOLD = 36;
 
     let targetX = bounds.x;
     let targetY = bounds.y;
@@ -148,25 +190,12 @@ function applyMagneticSnapping() {
     for (const display of displays) {
       const { x: dx, y: dy, width: dw, height: dh } = display.workArea;
 
-      // Snap Left border
-      if (Math.abs(bounds.x - dx) <= SNAP_THRESHOLD) {
-        targetX = dx;
-      }
-      // Snap Right border
-      if (Math.abs((bounds.x + bounds.width) - (dx + dw)) <= SNAP_THRESHOLD) {
-        targetX = dx + dw - bounds.width;
-      }
-      // Snap Top border
-      if (Math.abs(bounds.y - dy) <= SNAP_THRESHOLD) {
-        targetY = dy;
-      }
-      // Snap Bottom / Taskbar border
-      if (Math.abs((bounds.y + bounds.height) - (dy + dh)) <= SNAP_THRESHOLD) {
-        targetY = dy + dh - bounds.height;
-      }
+      if (Math.abs(bounds.x - dx) <= SNAP_THRESHOLD) targetX = dx;
+      if (Math.abs((bounds.x + bounds.width) - (dx + dw)) <= SNAP_THRESHOLD) targetX = dx + dw - bounds.width;
+      if (Math.abs(bounds.y - dy) <= SNAP_THRESHOLD) targetY = dy;
+      if (Math.abs((bounds.y + bounds.height) - (dy + dh)) <= SNAP_THRESHOLD) targetY = dy + dh - bounds.height;
     }
 
-    // Strict boundary resistance: never allow window to be dragged completely off-screen
     const currentDisplay = screen.getDisplayMatching(bounds);
     const work = currentDisplay.workArea;
     targetX = Math.max(work.x, Math.min(work.x + work.width - bounds.width, targetX));
@@ -175,21 +204,17 @@ function applyMagneticSnapping() {
     if (targetX !== bounds.x || targetY !== bounds.y) {
       isSnapping = true;
       mainWindow.setPosition(Math.round(targetX), Math.round(targetY));
-      setTimeout(() => {
-        isSnapping = false;
-      }, 60);
+      setTimeout(() => { isSnapping = false; }, 60);
     }
-  } catch (e) {
-    // Graceful fallback for environments like Wayland that disallow arbitrary window positioning
-  }
+  } catch (e) {}
 }
 
 function createWindow() {
   const primaryDisplay = screen.getPrimaryDisplay();
   const { width: screenWidth, height: screenHeight } = primaryDisplay.workAreaSize;
 
-  const defaultWidth = 380;
-  const defaultHeight = Math.min(880, screenHeight - 60);
+  const defaultWidth = 400;
+  const defaultHeight = Math.min(890, screenHeight - 50);
   const defaultX = screenWidth - defaultWidth - 20;
   const defaultY = Math.round((screenHeight - defaultHeight) / 2);
 
@@ -201,7 +226,6 @@ function createWindow() {
   };
 
   savedCustomBounds = { ...initialBounds };
-
   const iconPath = getAppIconPath();
 
   mainWindow = new BrowserWindow({
@@ -209,7 +233,7 @@ function createWindow() {
     height: initialBounds.height,
     x: initialBounds.x,
     y: initialBounds.y,
-    minWidth: 300,
+    minWidth: 320,
     minHeight: 46,
     frame: false,
     transparent: false,
@@ -227,27 +251,37 @@ function createWindow() {
   });
 
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
-
   createTray();
 
-  // Attach magnetic snap on window movement
   mainWindow.on('moved', applyMagneticSnapping);
 
   const handleBoundsChange = () => {
     if (mainWindow && !isPipMode && !mainWindow.isMinimized() && !mainWindow.isMaximized()) {
       savedCustomBounds = mainWindow.getBounds();
-      saveBounds(savedCustomBounds);
+      scheduleSaveBounds(savedCustomBounds);
     }
   };
 
   mainWindow.on('resize', handleBoundsChange);
   mainWindow.on('move', handleBoundsChange);
 
+  // True 0% GPU pause when minimized or hidden to tray!
+  mainWindow.on('minimize', () => notifyVisibility(false));
+  mainWindow.on('hide', () => notifyVisibility(false));
+  mainWindow.on('restore', () => notifyVisibility(true));
+  mainWindow.on('show', () => notifyVisibility(true));
+
   smtc.on('track', (track) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('smtc-track-update', track);
     }
     discordRpc.updateTrack(track);
+  });
+
+  smtc.on('timeline', (timeline) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('smtc-timeline-update', timeline);
+    }
   });
 
   smtc.on('no-track', () => {
@@ -271,11 +305,8 @@ ipcMain.on('window-minimize', () => {
 
 ipcMain.on('window-maximize', () => {
   if (mainWindow) {
-    if (mainWindow.isMaximized()) {
-      mainWindow.unmaximize();
-    } else {
-      mainWindow.maximize();
-    }
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
   }
 });
 
@@ -285,15 +316,11 @@ ipcMain.on('window-close', () => {
 
 ipcMain.handle('window-set-always-on-top', (_event, flag) => {
   isAlwaysOnTop = !!flag;
-  if (mainWindow) {
-    mainWindow.setAlwaysOnTop(isAlwaysOnTop, 'floating');
-  }
+  if (mainWindow) mainWindow.setAlwaysOnTop(isAlwaysOnTop, 'floating');
   return isAlwaysOnTop;
 });
 
-ipcMain.handle('window-get-always-on-top', () => {
-  return isAlwaysOnTop;
-});
+ipcMain.handle('window-get-always-on-top', () => isAlwaysOnTop);
 
 ipcMain.handle('window-set-snap-enabled', (_event, flag) => {
   isSnapEnabled = !!flag;
@@ -306,8 +333,7 @@ ipcMain.handle('window-set-pip-mode', (_event, isPip) => {
 
   if (isPip) {
     savedCustomBounds = mainWindow.getBounds();
-    saveBounds(savedCustomBounds);
-    // Sleek, wide, proportional pill dimensions (480px wide x 48px height)
+    scheduleSaveBounds(savedCustomBounds);
     mainWindow.setSize(480, 48);
     mainWindow.setResizable(false);
   } else {
@@ -315,10 +341,32 @@ ipcMain.handle('window-set-pip-mode', (_event, isPip) => {
     if (savedCustomBounds) {
       mainWindow.setBounds(savedCustomBounds);
     } else {
-      mainWindow.setSize(380, 750);
+      mainWindow.setSize(400, 760);
     }
   }
   return isPipMode;
+});
+
+// Desktop Ambient / Fullscreen Backdrop Mode
+ipcMain.handle('window-set-ambient-backdrop', (_event, enabled) => {
+  if (!mainWindow) return false;
+  if (enabled) {
+    savedCustomBounds = mainWindow.getBounds();
+    scheduleSaveBounds(savedCustomBounds);
+    mainWindow.setAlwaysOnTop(false);
+    mainWindow.setFullScreen(true);
+    mainWindow.setSkipTaskbar(false);
+  } else {
+    mainWindow.setFullScreen(false);
+    mainWindow.setAlwaysOnTop(isAlwaysOnTop, 'floating');
+    if (savedCustomBounds) mainWindow.setBounds(savedCustomBounds);
+  }
+  return !!enabled;
+});
+
+// Global Hotkeys IPC
+ipcMain.handle('hotkeys-set-enabled', (_event, enabled) => {
+  return registerGlobalHotkeys(enabled);
 });
 
 // Discord RPC IPC
@@ -330,13 +378,77 @@ ipcMain.handle('discord-set-settings', (_event, settings) => {
   return true;
 });
 
-// SMTC IPC commands
+// Smart Lighting LAN Bridge IPC
+ipcMain.handle('lights-set-config', (_event, config) => {
+  return smartLights.setConfig(config);
+});
+
+ipcMain.on('lights-push-color', (_event, payload) => {
+  smartLights.pushColor(payload);
+});
+
+ipcMain.handle('lights-test-pulse', () => {
+  return smartLights.testPulse();
+});
+
+// SMTC IPC commands & session pinning
 ipcMain.handle('smtc-command', async (_event, action) => {
   return await smtc.sendCommand(action);
 });
 
-ipcMain.handle('smtc-get-current', () => {
-  return smtc.currentTrack;
+ipcMain.handle('smtc-seek', async (_event, seconds) => {
+  return await smtc.seek(seconds);
+});
+
+ipcMain.handle('smtc-get-current', () => smtc.currentTrack);
+
+ipcMain.handle('smtc-get-sessions', () => smtc.getActiveSessions());
+
+ipcMain.handle('smtc-set-preferred-app', (_event, appFilter) => {
+  return smtc.setPreferredApp(appFilter);
+});
+
+// Local Lossless Audio File Picker IPC
+ipcMain.handle('files-pick-audio', async () => {
+  if (!mainWindow) return [];
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Add Audio Files to VibeAmp Deck',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'Audio Files', extensions: ['flac', 'wav', 'mp3', 'ogg', 'm4a', 'aac', 'opus', 'webm'] },
+      { name: 'All Files', extensions: ['*'] }
+    ]
+  });
+  if (res.canceled || !res.filePaths) return [];
+  return res.filePaths.map((fp) => ({
+    path: fp,
+    name: path.basename(fp)
+  }));
+});
+
+// Profile Backup & Restore IPC
+ipcMain.handle('profile-export', async (_event, jsonStr) => {
+  if (!mainWindow) return { ok: false };
+  const res = await dialog.showSaveDialog(mainWindow, {
+    title: 'Export VibeAmp v3.0 Profile Backup',
+    defaultPath: `VibeAmp_Profile_${new Date().toISOString().slice(0, 10)}.json`,
+    filters: [{ name: 'VibeAmp Profile JSON', extensions: ['json'] }]
+  });
+  if (res.canceled || !res.filePath) return { ok: false };
+  await fs.promises.writeFile(res.filePath, jsonStr, 'utf8');
+  return { ok: true, filePath: res.filePath };
+});
+
+ipcMain.handle('profile-import', async () => {
+  if (!mainWindow) return { ok: false };
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Import VibeAmp Profile Backup',
+    properties: ['openFile'],
+    filters: [{ name: 'VibeAmp Profile JSON', extensions: ['json'] }]
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false };
+  const content = await fs.promises.readFile(res.filePaths[0], 'utf8');
+  return { ok: true, content };
 });
 
 // Desktop loopback sources provider
@@ -353,7 +465,7 @@ ipcMain.handle('get-desktop-sources', async () => {
   }
 });
 
-// OS Platform & Distribution Information IPC (Detects Bazzite / Linux)
+// OS Platform & Distribution Information IPC
 ipcMain.handle('get-os-info', () => {
   const isLinux = process.platform === 'linux';
   let isBazzite = false;
@@ -366,36 +478,17 @@ ipcMain.handle('get-os-info', () => {
         if (fs.existsSync(p)) {
           const content = fs.readFileSync(p, 'utf8');
           const lower = content.toLowerCase();
-          if (lower.includes('bazzite')) {
-            isBazzite = true;
-            distroName = 'Bazzite Linux';
-            break;
-          } else if (lower.includes('steamos')) {
-            distroName = 'SteamOS';
-            break;
-          } else if (lower.includes('fedora')) {
-            distroName = 'Fedora Linux';
-            break;
-          } else if (lower.includes('arch')) {
-            distroName = 'Arch Linux';
-            break;
-          } else if (lower.includes('ubuntu')) {
-            distroName = 'Ubuntu Linux';
-            break;
-          }
+          if (lower.includes('bazzite')) { isBazzite = true; distroName = 'Bazzite Linux'; break; }
+          else if (lower.includes('steamos')) { distroName = 'SteamOS'; break; }
+          else if (lower.includes('fedora')) { distroName = 'Fedora Linux'; break; }
+          else if (lower.includes('arch')) { distroName = 'Arch Linux'; break; }
+          else if (lower.includes('ubuntu')) { distroName = 'Ubuntu Linux'; break; }
         }
       }
-    } catch (e) {
-      console.warn('Error reading os-release:', e);
-    }
+    } catch (e) {}
   }
 
-  return {
-    platform: process.platform,
-    isLinux,
-    isBazzite,
-    distroName
-  };
+  return { platform: process.platform, isLinux, isBazzite, distroName };
 });
 
 app.whenReady().then(() => {
@@ -408,9 +501,15 @@ app.whenReady().then(() => {
   });
 });
 
+app.on('will-quit', () => {
+  try { globalShortcut.unregisterAll(); } catch (e) {}
+  smartLights.close();
+});
+
 app.on('window-all-closed', () => {
   smtc.stop();
   discordRpc.disconnect();
+  smartLights.close();
   if (tray) {
     tray.destroy();
     tray = null;

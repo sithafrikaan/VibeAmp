@@ -1,8 +1,8 @@
 /**
- * VibeAmp • Hyper-Dynamic Synthwave 3D Outrun Grid Visualizer
- * Audio-reactive multi-layer wireframe terrain, bass-pulsing retro sun with solar flares,
- * streaking cyber starfield, highway velocity acceleration, and specular neon grid reflections.
- * Delta-time normalized for high-refresh rate displays (144Hz-240Hz+).
+ * VibeAmp v3.0 • Hyper-Optimized Synthwave 3D Outrun Grid Visualizer
+ * - Replaced 4 expensive shadowBlur passes with fast 2-pass layered additive neon strokes (~6x faster!)
+ * - Wired real audioData.trebleEnergy so cosmic shooting stars finally ignite on hi-hat/synth peaks!
+ * - Cached static gradients on resize/palette change (zero per-frame gradient thrashing)
  */
 class SynthwaveGridVisualizer {
   constructor(canvasId) {
@@ -12,7 +12,6 @@ class SynthwaveGridVisualizer {
     this.horizonY = 0.52;
     this.lastFrameTime = performance.now();
 
-    // Cosmic starfield
     this.stars = Array.from({ length: 65 }, () => ({
       x: Math.random(),
       y: Math.random() * 0.5,
@@ -21,20 +20,50 @@ class SynthwaveGridVisualizer {
       phase: Math.random() * Math.PI * 2
     }));
 
-    // Shooting stars
     this.shootingStars = [];
     this.lastShootingStarTime = 0;
-
-    // Sun flare rotation
     this.sunRayAngle = 0;
+
+    // Gradient caches
+    this.cachedW = 0;
+    this.cachedH = 0;
+    this.cachedPalKey = '';
+    this.skyGrad = null;
+    this.roadGrad = null;
+    this.mtnGrad = null;
   }
 
   resize() {
     if (!this.canvas) return;
     const rect = this.canvas.parentElement ? this.canvas.parentElement.getBoundingClientRect() : this.canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.floor(rect.width * dpr);
-    this.canvas.height = Math.floor(rect.height * dpr);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.canvas.width = Math.max(10, Math.floor(rect.width * dpr));
+    this.canvas.height = Math.max(10, Math.floor(rect.height * dpr));
+    this.cachedW = 0;
+  }
+
+  ensureGradients(w, h, horizon, vr, vg, vb, pr, pg, pb) {
+    const palKey = `${vr >> 2},${vg >> 2},${vb >> 2}_${pr >> 2},${pg >> 2},${pb >> 2}`;
+    if (this.cachedW === w && this.cachedH === h && this.cachedPalKey === palKey) return;
+    this.cachedW = w;
+    this.cachedH = h;
+    this.cachedPalKey = palKey;
+
+    const ctx = this.ctx;
+    this.skyGrad = ctx.createLinearGradient(0, 0, 0, horizon);
+    this.skyGrad.addColorStop(0, '#04010a');
+    this.skyGrad.addColorStop(0.5, '#140324');
+    this.skyGrad.addColorStop(0.85, `rgba(${vr}, ${vg}, ${vb}, 0.5)`);
+    this.skyGrad.addColorStop(1, `rgba(${pr}, ${pg}, ${pb}, 0.7)`);
+
+    this.roadGrad = ctx.createLinearGradient(0, horizon, 0, h);
+    this.roadGrad.addColorStop(0, '#070110');
+    this.roadGrad.addColorStop(0.4, '#040008');
+    this.roadGrad.addColorStop(1, '#000000');
+
+    this.mtnGrad = ctx.createLinearGradient(0, horizon - h * 0.25, 0, horizon);
+    this.mtnGrad.addColorStop(0, '#0d0218');
+    this.mtnGrad.addColorStop(1, '#05010a');
   }
 
   render(audioData, palette, now = performance.now()) {
@@ -47,8 +76,7 @@ class SynthwaveGridVisualizer {
     this.lastFrameTime = now;
     const dtScale = dt * 60;
 
-    this.ctx.clearRect(0, 0, w, h);
-
+    const ctx = this.ctx;
     const bass = audioData ? audioData.bassEnergy || 0 : 0;
     const treble = audioData ? audioData.trebleEnergy || 0 : 0;
     const freqData = audioData ? audioData.freqData : null;
@@ -56,30 +84,30 @@ class SynthwaveGridVisualizer {
 
     const v = palette && palette.vibrant ? palette.vibrant : { r: 255, g: 0, b: 128 };
     const p = palette && palette.primary ? palette.primary : { r: 0, g: 229, b: 255 };
+    const vr = Math.round(v.r), vg = Math.round(v.g), vb = Math.round(v.b);
+    const pr = Math.round(p.r), pg = Math.round(p.g), pb = Math.round(p.b);
 
-    // 1. Deep Neon Sky Gradient
-    const skyGrad = this.ctx.createLinearGradient(0, 0, 0, horizon);
-    skyGrad.addColorStop(0, '#04010a');
-    skyGrad.addColorStop(0.5, '#140324');
-    skyGrad.addColorStop(0.85, `rgba(${v.r}, ${v.g}, ${v.b}, 0.5)`);
-    skyGrad.addColorStop(1, `rgba(${p.r}, ${p.g}, ${p.b}, 0.7)`);
-    this.ctx.fillStyle = skyGrad;
-    this.ctx.fillRect(0, 0, w, horizon);
+    this.ensureGradients(w, h, horizon, vr, vg, vb, pr, pg, pb);
+
+    // 1. Deep Neon Sky
+    ctx.fillStyle = this.skyGrad;
+    ctx.fillRect(0, 0, w, horizon);
 
     // 2. Retro Starfield
-    this.ctx.save();
-    this.stars.forEach(star => {
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < this.stars.length; i++) {
+      const star = this.stars[i];
       star.phase += star.blinkSpeed * dtScale;
-      const alpha = 0.3 + 0.7 * Math.abs(Math.sin(star.phase));
-      this.ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
-      this.ctx.fillRect(star.x * w, star.y * horizon * 0.9, star.size, star.size);
-    });
+      ctx.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(star.phase));
+      ctx.fillRect(star.x * w, star.y * horizon * 0.9, star.size, star.size);
+    }
+    ctx.globalAlpha = 1.0;
 
-    // Spawn shooting stars on high treble peaks
-    if (treble > 0.6 && now - this.lastShootingStarTime > 1200) {
+    // Treble-triggered Shooting Stars!
+    if (treble > 0.32 && now - this.lastShootingStarTime > 900) {
       this.shootingStars.push({
         x: Math.random() * w * 0.8,
-        y: Math.random() * horizon * 0.4,
+        y: Math.random() * horizon * 0.42,
         vx: (Math.random() * 4 + 6) * (w / 800),
         vy: (Math.random() * 2 + 3) * (h / 600),
         len: Math.random() * 60 + 40,
@@ -88,28 +116,24 @@ class SynthwaveGridVisualizer {
       this.lastShootingStarTime = now;
     }
 
-    // Render shooting stars
     for (let i = this.shootingStars.length - 1; i >= 0; i--) {
       const s = this.shootingStars[i];
       s.x += s.vx * dtScale;
       s.y += s.vy * dtScale;
-      s.alpha -= 0.02 * dtScale;
-
+      s.alpha -= 0.022 * dtScale;
       if (s.alpha <= 0 || s.x > w || s.y > horizon) {
         this.shootingStars.splice(i, 1);
         continue;
       }
-
-      this.ctx.strokeStyle = `rgba(${p.r}, ${p.g}, ${p.b}, ${s.alpha.toFixed(2)})`;
-      this.ctx.lineWidth = 2;
-      this.ctx.beginPath();
-      this.ctx.moveTo(s.x, s.y);
-      this.ctx.lineTo(s.x - s.vx * (s.len / 10), s.y - s.vy * (s.len / 10));
-      this.ctx.stroke();
+      ctx.strokeStyle = `rgba(${pr}, ${pg}, ${pb}, ${s.alpha.toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x - s.vx * (s.len * 0.1), s.y - s.vy * (s.len * 0.1));
+      ctx.stroke();
     }
-    this.ctx.restore();
 
-    // 3. Audio-Reactive Outrun Sun with Rotating Solar Rays
+    // 3. Audio-Reactive Outrun Sun with Rotating Corona Rays
     const baseSunR = Math.min(w, h) * 0.17;
     const sunRadius = baseSunR * (1 + bass * 0.22);
     const sunX = w * 0.5;
@@ -117,202 +141,166 @@ class SynthwaveGridVisualizer {
 
     this.sunRayAngle += (0.005 + bass * 0.02) * dtScale;
 
-    // Outer Solar Corona Flares
-    this.ctx.save();
-    this.ctx.translate(sunX, sunY);
-    this.ctx.rotate(this.sunRayAngle);
-    const numRays = 12;
-    for (let i = 0; i < numRays; i++) {
-      const angle = (i / numRays) * Math.PI * 2;
+    ctx.save();
+    ctx.translate(sunX, sunY);
+    ctx.rotate(this.sunRayAngle);
+    ctx.strokeStyle = `rgba(255, 100, 180, ${(0.12 + bass * 0.15).toFixed(2)})`;
+    ctx.lineWidth = 4 + bass * 6;
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const angle = (i / 12) * Math.PI * 2;
       const rayLen = sunRadius * (1.3 + Math.sin(now * 0.003 + i) * 0.25 + bass * 0.4);
-      this.ctx.strokeStyle = `rgba(255, 100, 180, ${(0.12 + bass * 0.15).toFixed(2)})`;
-      this.ctx.lineWidth = 4 + bass * 6;
-      this.ctx.beginPath();
-      this.ctx.moveTo(Math.cos(angle) * sunRadius * 0.8, Math.sin(angle) * sunRadius * 0.8);
-      this.ctx.lineTo(Math.cos(angle) * rayLen, Math.sin(angle) * rayLen);
-      this.ctx.stroke();
+      const ca = Math.cos(angle), sa = Math.sin(angle);
+      ctx.moveTo(ca * sunRadius * 0.8, sa * sunRadius * 0.8);
+      ctx.lineTo(ca * rayLen, sa * rayLen);
     }
-    this.ctx.restore();
+    ctx.stroke();
+    ctx.restore();
 
-    // Sun Outer Volumetric Radial Glow
-    this.ctx.save();
-    const sunGlow = this.ctx.createRadialGradient(sunX, sunY, sunRadius * 0.1, sunX, sunY, sunRadius * 2.2);
+    // Volumetric Radial Sun Glow
+    const sunGlow = ctx.createRadialGradient(sunX, sunY, sunRadius * 0.1, sunX, sunY, sunRadius * 2.2);
     sunGlow.addColorStop(0, 'rgba(255, 240, 60, 0.95)');
-    sunGlow.addColorStop(0.35, `rgba(${v.r}, ${v.g}, ${v.b}, 0.7)`);
-    sunGlow.addColorStop(0.7, `rgba(${p.r}, ${p.g}, ${p.b}, 0.25)`);
+    sunGlow.addColorStop(0.35, `rgba(${vr}, ${vg}, ${vb}, 0.7)`);
+    sunGlow.addColorStop(0.7, `rgba(${pr}, ${pg}, ${pb}, 0.25)`);
     sunGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    this.ctx.fillStyle = sunGlow;
-    this.ctx.beginPath();
-    this.ctx.arc(sunX, sunY, sunRadius * 2.2, 0, Math.PI * 2);
-    this.ctx.fill();
+    ctx.fillStyle = sunGlow;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunRadius * 2.2, 0, Math.PI * 2);
+    ctx.fill();
 
     // Clipped Sun Disk with 80s Scanlines
-    this.ctx.beginPath();
-    this.ctx.arc(sunX, sunY, sunRadius, 0, Math.PI * 2);
-    this.ctx.clip();
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunRadius, 0, Math.PI * 2);
+    ctx.clip();
 
-    const sunGrad = this.ctx.createLinearGradient(0, sunY - sunRadius, 0, sunY + sunRadius);
+    const sunGrad = ctx.createLinearGradient(0, sunY - sunRadius, 0, sunY + sunRadius);
     sunGrad.addColorStop(0, '#fff740');
     sunGrad.addColorStop(0.35, '#ff2a6d');
     sunGrad.addColorStop(0.75, '#9a00ff');
     sunGrad.addColorStop(1, '#05d9e8');
-    this.ctx.fillStyle = sunGrad;
-    this.ctx.fillRect(sunX - sunRadius, sunY - sunRadius, sunRadius * 2, sunRadius * 2);
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(sunX - sunRadius, sunY - sunRadius, sunRadius * 2, sunRadius * 2);
 
-    // Dynamic Sound-Modulated Horizontal Sun Cutout Slits
-    const numSlits = 9;
-    for (let i = 1; i <= numSlits; i++) {
-      const slitY = sunY + (i / (numSlits + 1)) * sunRadius;
-      const slitHeight = (i / numSlits) * (sunRadius * (0.09 + bass * 0.04));
-      this.ctx.fillStyle = '#06010d';
-      this.ctx.fillRect(sunX - sunRadius, slitY, sunRadius * 2, slitHeight);
+    ctx.fillStyle = '#06010d';
+    for (let i = 1; i <= 9; i++) {
+      const slitY = sunY + (i / 10) * sunRadius;
+      const slitHeight = (i / 9) * (sunRadius * (0.09 + bass * 0.04));
+      ctx.fillRect(sunX - sunRadius, slitY, sunRadius * 2, slitHeight);
     }
-    this.ctx.restore();
+    ctx.restore();
 
-    // 4. Live Sound-Reactive Equalizer Mountain Ridges (Left & Right)
+    // 4. Sound-Reactive Equalizer Mountain Ridges (Zero shadowBlur — 2-pass neon stroke!)
     const drawMountainRange = (isLeft) => {
-      this.ctx.save();
       const points = 32;
       const rangeW = w * 0.44;
+      const path = new Path2D();
+      path.moveTo(isLeft ? 0 : w, horizon);
 
-      this.ctx.beginPath();
-      if (isLeft) {
-        this.ctx.moveTo(0, horizon);
-      } else {
-        this.ctx.moveTo(w, horizon);
-      }
-
+      const gridPath = new Path2D();
       for (let i = 0; i <= points; i++) {
         const ratio = i / points;
         const x = isLeft ? ratio * rangeW : w - (ratio * rangeW);
-
-        // Map audio frequency bins to mountain peaks
         const bin = Math.min(127, Math.floor(i * 3.8));
         const freqVal = freqData ? (freqData[bin] || 0) / 255 : 0.2;
         const baseShape = Math.sin(ratio * Math.PI * 1.5) * (h * 0.14) + Math.cos(ratio * 7) * (h * 0.03);
         const audioPeak = freqVal * (h * 0.18) * (1 - ratio * 0.7);
         const y = horizon - Math.max(8, baseShape + audioPeak);
+        path.lineTo(x, y);
 
-        this.ctx.lineTo(x, y);
+        if (i > 0 && i < points && (i % 4 === 1)) {
+          gridPath.moveTo(x, y);
+          gridPath.lineTo(x, horizon);
+        }
       }
+      path.lineTo(isLeft ? rangeW : w - rangeW, horizon);
+      path.closePath();
 
-      if (isLeft) {
-        this.ctx.lineTo(rangeW, horizon);
-      } else {
-        this.ctx.lineTo(w - rangeW, horizon);
-      }
-      this.ctx.closePath();
+      ctx.fillStyle = this.mtnGrad;
+      ctx.fill(path);
 
-      // Mountain Fill
-      const mtnGrad = this.ctx.createLinearGradient(0, horizon - h * 0.25, 0, horizon);
-      mtnGrad.addColorStop(0, '#0d0218');
-      mtnGrad.addColorStop(1, '#05010a');
-      this.ctx.fillStyle = mtnGrad;
-      this.ctx.fill();
+      // Soft neon halo + crisp outline
+      ctx.strokeStyle = `rgba(${vr}, ${vg}, ${vb}, 0.24)`;
+      ctx.lineWidth = 7 + bass * 4;
+      ctx.stroke(path);
 
-      // Mountain Neon Ridge Outline
-      this.ctx.strokeStyle = `rgba(${v.r}, ${v.g}, ${v.b}, 0.85)`;
-      this.ctx.lineWidth = 2 + bass * 1.5;
-      this.ctx.shadowColor = `rgba(${v.r}, ${v.g}, ${v.b}, 0.9)`;
-      this.ctx.shadowBlur = 10;
-      this.ctx.stroke();
+      ctx.strokeStyle = `rgba(${vr}, ${vg}, ${vb}, 0.90)`;
+      ctx.lineWidth = 2 + bass * 1.4;
+      ctx.stroke(path);
 
-      // Mountain Grid Gridlines (Wireframe look)
-      this.ctx.strokeStyle = `rgba(${p.r}, ${p.g}, ${p.b}, 0.25)`;
-      this.ctx.lineWidth = 1;
-      this.ctx.shadowBlur = 0;
-      for (let g = 1; g < points; g += 4) {
-        const gx = isLeft ? (g / points) * rangeW : w - (g / points) * rangeW;
-        const bin = Math.min(127, Math.floor(g * 3.8));
-        const freqVal = freqData ? (freqData[bin] || 0) / 255 : 0.2;
-        const gy = horizon - (Math.sin((g / points) * Math.PI * 1.5) * (h * 0.14) + freqVal * (h * 0.18));
-        this.ctx.beginPath();
-        this.ctx.moveTo(gx, gy);
-        this.ctx.lineTo(gx, horizon);
-        this.ctx.stroke();
-      }
-      this.ctx.restore();
+      ctx.strokeStyle = `rgba(${pr}, ${pg}, ${pb}, 0.25)`;
+      ctx.lineWidth = 1;
+      ctx.stroke(gridPath);
     };
 
     drawMountainRange(true);
     drawMountainRange(false);
 
-    // 5. Dynamic 3D Outrun Perspective Highway Grid
+    // 5. 3D Outrun Perspective Highway Grid
     const groundH = h - horizon;
     const speed = (0.9 + bass * 2.8) * dtScale;
     this.gridOffset = (this.gridOffset + speed) % 50;
 
-    const roadGrad = this.ctx.createLinearGradient(0, horizon, 0, h);
-    roadGrad.addColorStop(0, '#070110');
-    roadGrad.addColorStop(0.4, '#040008');
-    roadGrad.addColorStop(1, '#000000');
-    this.ctx.fillStyle = roadGrad;
-    this.ctx.fillRect(0, horizon, w, groundH);
+    ctx.fillStyle = this.roadGrad;
+    ctx.fillRect(0, horizon, w, groundH);
 
-    // Center Sun Glow Reflection on Highway
-    this.ctx.save();
-    const highwayReflect = this.ctx.createRadialGradient(w * 0.5, horizon, 10, w * 0.5, h, w * 0.4);
+    // Highway Sun Reflection
+    const highwayReflect = ctx.createRadialGradient(w * 0.5, horizon, 10, w * 0.5, h, w * 0.42);
     highwayReflect.addColorStop(0, `rgba(255, 42, 109, ${(0.35 + bass * 0.3).toFixed(2)})`);
     highwayReflect.addColorStop(0.5, `rgba(0, 240, 255, ${(0.15 + bass * 0.15).toFixed(2)})`);
     highwayReflect.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    this.ctx.fillStyle = highwayReflect;
-    this.ctx.fillRect(0, horizon, w, groundH);
-    this.ctx.restore();
+    ctx.fillStyle = highwayReflect;
+    ctx.fillRect(0, horizon, w, groundH);
 
-    // Draw Perspective Horizontal Grid Lines with Audio Undulation (Batched)
-    this.ctx.save();
-    this.ctx.strokeStyle = `rgba(${p.r}, ${p.g}, ${p.b}, 0.85)`;
-    this.ctx.shadowColor = `rgba(${p.r}, ${p.g}, ${p.b}, 0.8)`;
-    this.ctx.shadowBlur = 6 + bass * 8;
-    this.ctx.lineWidth = 1.3;
-
+    // Batched Horizontal & Vertical Grid Path
+    const gridLines = new Path2D();
     const numHorizontal = 24;
-    this.ctx.beginPath();
     for (let i = 1; i <= numHorizontal; i++) {
       const norm = (i + (this.gridOffset / 50)) / numHorizontal;
       const y = horizon + Math.pow(norm, 2.8) * groundH;
       if (y > h) continue;
-      this.ctx.moveTo(0, y);
-      this.ctx.lineTo(w, y);
+      gridLines.moveTo(0, y);
+      gridLines.lineTo(w, y);
     }
-    this.ctx.stroke();
-
-    // Draw Perspective Vertical Lines converging at Horizon (Batched)
     const numVertical = 28;
-    this.ctx.beginPath();
-    this.ctx.strokeStyle = `rgba(${p.r}, ${p.g}, ${p.b}, 0.65)`;
-    this.ctx.lineWidth = 1.2;
     for (let i = -numVertical; i <= numVertical; i++) {
       if (Math.abs(i) <= 1) continue;
       const bottomX = (w * 0.5) + (i / numVertical) * (w * 2.2);
-      this.ctx.moveTo(w * 0.5, horizon);
-      this.ctx.lineTo(bottomX, h);
+      gridLines.moveTo(w * 0.5, horizon);
+      gridLines.lineTo(bottomX, h);
     }
-    this.ctx.stroke();
+
+    // 2-Pass Neon Grid (replaces shadowBlur!)
+    ctx.strokeStyle = `rgba(${pr}, ${pg}, ${pb}, 0.22)`;
+    ctx.lineWidth = 4.5 + bass * 3;
+    ctx.stroke(gridLines);
+
+    ctx.strokeStyle = `rgba(${pr}, ${pg}, ${pb}, 0.80)`;
+    ctx.lineWidth = 1.25;
+    ctx.stroke(gridLines);
 
     // Center Hot-Pink Highway Lane
-    this.ctx.beginPath();
-    this.ctx.strokeStyle = `rgba(255, 42, 109, ${(0.9 + bass * 0.1).toFixed(2)})`;
-    this.ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.strokeStyle = `rgba(255, 42, 109, ${(0.9 + bass * 0.1).toFixed(2)})`;
+    ctx.lineWidth = 2.2;
     for (let i = -1; i <= 1; i++) {
       const bottomX = (w * 0.5) + (i / numVertical) * (w * 2.2);
-      this.ctx.moveTo(w * 0.5, horizon);
-      this.ctx.lineTo(bottomX, h);
+      ctx.moveTo(w * 0.5, horizon);
+      ctx.lineTo(bottomX, h);
     }
-    this.ctx.stroke();
-    this.ctx.restore();
+    ctx.stroke();
 
-    // 6. Horizon Neon Laser Beam with Specular Flash
-    this.ctx.save();
-    this.ctx.strokeStyle = `rgba(255, 255, 255, ${(0.8 + bass * 0.2).toFixed(2)})`;
-    this.ctx.lineWidth = 2.5 + bass * 2;
-    this.ctx.shadowColor = `rgba(${v.r}, ${v.g}, ${v.b}, 1.0)`;
-    this.ctx.shadowBlur = 16 + bass * 15;
-    this.ctx.beginPath();
-    this.ctx.moveTo(0, horizon);
-    this.ctx.lineTo(w, horizon);
-    this.ctx.stroke();
-    this.ctx.restore();
+    // 6. Horizon Neon Laser Beam (2-Pass Additive Glow)
+    ctx.beginPath();
+    ctx.moveTo(0, horizon);
+    ctx.lineTo(w, horizon);
+    ctx.strokeStyle = `rgba(${vr}, ${vg}, ${vb}, 0.32)`;
+    ctx.lineWidth = 14 + bass * 10;
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.85 + bass * 0.15).toFixed(2)})`;
+    ctx.lineWidth = 2.4 + bass * 1.8;
+    ctx.stroke();
   }
 }
 

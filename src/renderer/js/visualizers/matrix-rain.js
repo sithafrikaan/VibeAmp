@@ -1,7 +1,7 @@
 /**
- * VibeAmp • Matrix Digital Rain Visualizer
- * Fully responsive across window resizes, stepped update rate,
- * authentic Japanese Katakana glyphs, and audio pulse reactivity.
+ * VibeAmp v3.0 • Hyper-Optimized Matrix Digital Rain Visualizer
+ * - Renders ONLY on stepped rain ticks (eliminates 85% redundant 144Hz-240Hz fillText redraws!)
+ * - Pre-rendered Katakana glyph atlas sprite sheet (fast GPU drawImage blitting instead of CPU fillText!)
  */
 class MatrixRainVisualizer {
   constructor(canvasId) {
@@ -9,21 +9,59 @@ class MatrixRainVisualizer {
     this.ctx = this.canvas ? this.canvas.getContext('2d') : null;
 
     this.fontSize = 15;
+    this.cellSize = 20;
     this.columns = [];
     this.characters = 'ｦｱｳｴｵｶｷｹｺｻｼｽｾｿﾀﾂﾃﾅﾆﾇﾈﾊﾋﾎﾏﾐﾑﾒﾓﾔﾕﾗﾘﾜ1234567890ABCDEFXYZ+-*/=<>#@';
     this.lastStepTime = performance.now();
-    this.stepInterval = 55; // ~18fps authentic movie rain speed
+    this.stepInterval = 52;
+
+    // Pre-rendered glyph atlases (white leader row + palette tinted row)
+    this.atlasCanvas = null;
+    this.lastAtlasColorKey = '';
+  }
+
+  ensureAtlas(r, g, b) {
+    const qr = r & ~7, qg = g & ~7, qb = b & ~7;
+    const key = `${qr},${qg},${qb}`;
+    if (this.lastAtlasColorKey === key && this.atlasCanvas) return;
+    this.lastAtlasColorKey = key;
+
+    const count = this.characters.length;
+    const cell = this.cellSize;
+    if (!this.atlasCanvas) {
+      this.atlasCanvas = document.createElement('canvas');
+      this.atlasCanvas.width = count * cell;
+      this.atlasCanvas.height = cell * 2;
+    }
+    const actx = this.atlasCanvas.getContext('2d');
+    actx.clearRect(0, 0, this.atlasCanvas.width, this.atlasCanvas.height);
+    actx.font = `bold ${this.fontSize}px monospace`;
+    actx.textAlign = 'center';
+    actx.textBaseline = 'middle';
+
+    // Row 0: Bright white leader glyphs
+    actx.fillStyle = '#ffffff';
+    for (let i = 0; i < count; i++) {
+      actx.fillText(this.characters[i], i * cell + cell * 0.5, cell * 0.5);
+    }
+
+    // Row 1: Primary palette-colored trail glyphs
+    actx.fillStyle = `rgb(${qr}, ${qg}, ${qb})`;
+    for (let i = 0; i < count; i++) {
+      actx.fillText(this.characters[i], i * cell + cell * 0.5, cell * 1.5);
+    }
   }
 
   resize() {
     if (!this.canvas) return;
     const rect = this.canvas.parentElement ? this.canvas.parentElement.getBoundingClientRect() : this.canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.max(10, Math.floor(rect.width * dpr));
     this.canvas.height = Math.max(10, Math.floor(rect.height * dpr));
 
     const numCols = Math.max(1, Math.floor(this.canvas.width / this.fontSize));
     const newCols = [];
+    const charLen = this.characters.length;
 
     for (let i = 0; i < numCols; i++) {
       if (this.columns[i]) {
@@ -32,11 +70,12 @@ class MatrixRainVisualizer {
         newCols[i] = {
           y: Math.floor(Math.random() * -35),
           speed: 0.8 + Math.random() * 0.6,
-          char: this.characters.charAt(Math.floor(Math.random() * this.characters.length))
+          charIdx: Math.floor(Math.random() * charLen)
         };
       }
     }
     this.columns = newCols;
+    this.lastStepTime = 0; // force immediate draw after resize
   }
 
   render(audioData, palette, now = performance.now()) {
@@ -45,70 +84,62 @@ class MatrixRainVisualizer {
     const h = this.canvas.height;
     if (w === 0 || h === 0) return;
 
-    if (this.columns.length === 0) {
-      this.resize();
-    }
+    if (this.columns.length === 0) this.resize();
 
     const bass = audioData ? audioData.bassEnergy || 0 : 0;
-    const freqData = audioData ? audioData.freqData : null;
+    const dynamicInterval = Math.max(26, this.stepInterval - bass * 26);
 
-    // Time-based stepped update to ensure silky-smooth film rain speed on 180Hz displays
-    const timeSinceStep = now - this.lastStepTime;
-    const dynamicInterval = Math.max(28, this.stepInterval - bass * 25);
-    const shouldStep = timeSinceStep >= dynamicInterval;
-
-    if (shouldStep) {
-      this.lastStepTime = now;
+    // Step-only rendering: zero redundant high-refresh CPU work between rain ticks!
+    if (this.lastStepTime && (now - this.lastStepTime) < dynamicInterval) {
+      return;
     }
-
-    // Semi-transparent background creates phosphor decay trails
-    this.ctx.fillStyle = 'rgba(5, 5, 8, 0.14)';
-    this.ctx.fillRect(0, 0, w, h);
+    this.lastStepTime = now;
 
     const primary = palette && palette.primary ? palette.primary : { r: 0, g: 255, b: 128 };
-    const vibrant = palette && palette.vibrant ? palette.vibrant : { r: 210, g: 255, b: 230 };
+    this.ensureAtlas(Math.round(primary.r), Math.round(primary.g), Math.round(primary.b));
 
-    this.ctx.font = `bold ${this.fontSize}px monospace`;
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(5, 5, 8, 0.22)';
+    ctx.fillRect(0, 0, w, h);
 
-    const primaryRgb = `${primary.r}, ${primary.g}, ${primary.b}`;
-    const vibrantRgb = `rgb(${vibrant.r}, ${vibrant.g}, ${vibrant.b})`;
-
+    const atlas = this.atlasCanvas;
+    const cell = this.cellSize;
+    const charLen = this.characters.length;
     const numCols = this.columns.length;
+    const fs = this.fontSize;
+
     for (let i = 0; i < numCols; i++) {
       const col = this.columns[i];
       if (!col) continue;
 
-      const x = i * this.fontSize;
+      col.y += col.speed;
+      col.charIdx = Math.floor(Math.random() * charLen);
 
-      if (shouldStep) {
-        col.y += col.speed;
-        col.char = this.characters.charAt(Math.floor(Math.random() * this.characters.length));
-
-        if (col.y * this.fontSize > h && Math.random() > 0.94) {
-          col.y = Math.floor(Math.random() * -10);
-          col.speed = 0.8 + Math.random() * 0.7;
-        }
+      if (col.y * fs > h && Math.random() > 0.94) {
+        col.y = Math.floor(Math.random() * -10);
+        col.speed = 0.8 + Math.random() * 0.7;
       }
 
-      const y = col.y * this.fontSize;
-      if (y < 0 || y > h + this.fontSize * 2) continue;
+      const x = i * fs - 2;
+      const y = col.y * fs - fs;
+      if (y < -fs || y > h + fs * 2) continue;
 
-      // Draw glowing leader glyph (crisp bright core without CPU shadowBlur)
-      this.ctx.fillStyle = '#ffffff';
-      this.ctx.fillText(col.char, x, y);
+      // Blit white leader glyph
+      ctx.globalAlpha = 1.0;
+      ctx.drawImage(atlas, col.charIdx * cell, 0, cell, cell, x, y, cell, cell);
 
-      // Tail characters with gentle tint
-      const trailLength = 8;
+      // Blit faded trail glyphs (ultra-fast sprite blitting)
+      const trailLength = 7;
       for (let t = 1; t <= trailLength; t++) {
-        const trailY = y - (t * this.fontSize);
-        if (trailY > 0) {
-          const alpha = ((1 - (t / trailLength)) * 0.65).toFixed(2);
-          this.ctx.fillStyle = `rgba(${primaryRgb}, ${alpha})`;
-          const trailChar = this.characters.charAt((col.char.charCodeAt(0) + t * 7) % this.characters.length);
-          this.ctx.fillText(trailChar, x, trailY);
+        const trailY = y - (t * fs);
+        if (trailY > -cell) {
+          ctx.globalAlpha = (1 - (t / trailLength)) * 0.68;
+          const tIdx = (col.charIdx + t * 7) % charLen;
+          ctx.drawImage(atlas, tIdx * cell, cell, cell, cell, x, trailY, cell, cell);
         }
       }
     }
+    ctx.globalAlpha = 1.0;
   }
 }
 

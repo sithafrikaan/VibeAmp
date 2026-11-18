@@ -1,8 +1,8 @@
 {
   "name": "vibeamp",
   "productName": "VibeAmp",
-  "version": "2.1.0",
-  "description": "VibeAmp • Audiophile Desktop Audio Visualizer & Media HUD",
+  "version": "3.0.0",
+  "description": "VibeAmp v3.0 NEON • Audiophile Desktop Audio Visualizer, 10-Band EQ & Media HUD",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",

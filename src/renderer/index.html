@@ -53,6 +53,21 @@
         </div>
 
         <div class="dock-header-right">
+          <!-- Auto-Vibe Director Toggle -->
+          <button class="icon-btn" id="btn-auto-vibe" title="Auto-Vibe Director (Adapts Visualizers to Music Mood)">
+            <svg viewBox="0 0 24 24"><path d="M7.5 5.6L10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5zm-7.63 5.29a.996.996 0 0 0-1.41 0L1.29 18.96a.996.996 0 0 0 0 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05a.996.996 0 0 0 0-1.41l-2.33-2.35zm-1.03 5.49l-2.12-2.12 2.44-2.44 2.12 2.12-2.44 2.44z"/></svg>
+          </button>
+
+          <!-- Built-In Lossless & Radio Player Deck -->
+          <button class="icon-btn" id="btn-local-player" title="Built-In Lossless & Radio Player [M]">
+            <svg viewBox="0 0 24 24"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
+          </button>
+
+          <!-- Audiophile 10-Band Equalizer -->
+          <button class="icon-btn" id="btn-equalizer" title="10-Band Audiophile Equalizer [E]">
+            <svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+          </button>
+
           <!-- Vibe Log & Audio DNA Button -->
           <button class="icon-btn" id="btn-vibe-log" title="Vibe Log & Audio DNA [G]">
             <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4 6h2v4h-2z"/></svg>
@@ -102,12 +117,15 @@
             <svg viewBox="0 0 24 24" width="40" height="40" fill="currentColor">
               <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/>
             </svg>
-            <span>Drop custom .milk preset to load</span>
+            <span>Drop .milk preset, .glsl shader, or audio files</span>
           </div>
         </div>
 
         <!-- Butterchurn WebGL Canvas -->
         <canvas class="visualizer-canvas" id="canvas-butterchurn"></canvas>
+
+        <!-- NEON WebGL2 Shader Canvas (Raymarched Outrun 3D / Ferrofluid / Singularity / Custom GLSL) -->
+        <canvas class="visualizer-canvas" id="canvas-neon-gl" style="display: none;"></canvas>
 
         <!-- 2D Canvas for Spectrum, Oscilloscope, Synthwave Grid, Matrix Rain & Particle Vortex -->
         <canvas class="visualizer-canvas" id="canvas-2d"></canvas>
@@ -215,6 +233,15 @@
           </button>
         </div>
 
+        <!-- Live Track Timeline Scrubber Bar (v3.0 SMTC / MPRIS / Local Player) -->
+        <div class="deck-progress-wrap" id="deck-progress-wrap">
+          <span class="deck-time-label" id="deck-time-elapsed">0:00</span>
+          <div class="deck-progress-track" id="deck-progress-track" title="Click to seek track position">
+            <div class="deck-progress-fill" id="deck-progress-fill"></div>
+          </div>
+          <span class="deck-time-label" id="deck-time-duration">0:00</span>
+        </div>
+
         <!-- SMTC Windows Media Transport Controls -->
         <div class="transport-controls">
           <button class="transport-btn btn-sm" id="btn-prev" title="Previous Track (WinRT SMTC)">
@@ -261,18 +288,137 @@
           </div>
         </div>
 
-        <!-- Deck Footer / Hotkey Hints -->
+        <!-- Deck Footer / Hotkey Hints & Clickable Performance HUD -->
         <footer class="deck-footer">
           <div class="hotkey-hints">
             <span><span class="key-badge">Space</span> Next</span>
-            <span><span class="key-badge">P</span> Presets</span>
+            <span><span class="key-badge">E</span> EQ</span>
+            <span><span class="key-badge">M</span> Deck</span>
             <span><span class="key-badge">L</span> Lyrics</span>
-            <span><span class="key-badge">G</span> Vibe Log</span>
             <span><span class="key-badge">V</span> Layout</span>
           </div>
-          <div class="fps-counter" id="fps-display">60 FPS</div>
+          <div class="fps-counter clickable" id="fps-display" title="Click to toggle Performance Telemetry HUD">60 FPS</div>
         </footer>
+
+        <!-- Clickable Performance Telemetry HUD Popover (v3.0) -->
+        <div class="perf-hud-popover" id="perf-hud-popover">
+          <div class="perf-hud-row"><span>Engine</span><strong id="perf-engine">MilkDrop WebGL</strong></div>
+          <div class="perf-hud-row"><span>Frame Time</span><strong id="perf-frametime">1.2 ms</strong></div>
+          <div class="perf-hud-row"><span>Render Scale</span><strong id="perf-scale">100%</strong></div>
+          <div class="perf-hud-row"><span>Bands (B/M/T)</span><strong id="perf-bands">0% / 0% / 0%</strong></div>
+          <div class="perf-hud-row"><span>Status</span><strong id="perf-status">Active</strong></div>
+        </div>
       </section>
+
+      <!-- Audiophile 10-Band Equalizer Drawer (v3.0 Feedback-Proof) -->
+      <div class="drawer-modal" id="drawer-eq">
+        <div class="drawer-header">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="drawer-title">🎚️ 10-Band Audiophile EQ</span>
+            <span class="eq-mode-pill" id="eq-dsp-status-pill">VISUALIZER SCULPT</span>
+          </div>
+          <button class="icon-btn" id="btn-close-eq-drawer">
+            <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+
+        <div class="eq-drawer-body">
+          <div class="eq-top-bar">
+            <label class="eq-enable-toggle">
+              <input type="checkbox" class="toggle-switch-input" id="toggle-eq-enabled">
+              <span>EQ Active</span>
+            </label>
+            <div class="eq-mode-switch" id="eq-band-mode-switch">
+              <button class="eq-pill-btn active" data-eq-mode="10band">10-Band</button>
+              <button class="eq-pill-btn" data-eq-mode="3band">3-Band</button>
+            </div>
+          </div>
+
+          <div class="eq-dsp-hint" id="eq-dsp-hint">
+            Loopback Safe: shapes FFT &amp; visualizers with zero speaker echo. Open <strong>Deck [M]</strong> for live speaker EQ DSP!
+          </div>
+
+          <!-- Live Frequency Response Curve Canvas -->
+          <div class="eq-curve-box">
+            <canvas id="eq-curve-canvas"></canvas>
+          </div>
+
+          <!-- Preset Selector & Actions -->
+          <div class="eq-preset-row">
+            <select class="settings-select" id="eq-preset-select" style="flex:1;"></select>
+            <button class="eq-small-btn" id="btn-eq-save-preset" title="Save Current Curve as Custom Preset">Save</button>
+            <button class="eq-small-btn" id="btn-eq-reset" title="Reset Flat (0 dB)">Flat</button>
+          </div>
+
+          <!-- Preamp Slider -->
+          <div class="settings-row" style="margin: 6px 0;">
+            <label class="settings-label" for="slider-eq-preamp">
+              <span>Preamp Gain</span>
+              <span id="eq-preamp-val">0.0 dB</span>
+            </label>
+            <input type="range" class="settings-slider" id="slider-eq-preamp" min="-12" max="12" step="0.5" value="0">
+          </div>
+
+          <!-- 10-Band Sliders Grid -->
+          <div class="eq-sliders-grid" id="eq-sliders-10band"></div>
+
+          <!-- 3-Band Tone Controls -->
+          <div class="eq-simple-grid" id="eq-sliders-3band" style="display:none;">
+            <div class="settings-row">
+              <label class="settings-label"><span>Bass (31–250 Hz)</span><span id="eq-3b-val-0">0.0 dB</span></label>
+              <input type="range" class="settings-slider eq-simple-slider" data-simple-idx="0" min="-12" max="12" step="0.5" value="0">
+            </div>
+            <div class="settings-row">
+              <label class="settings-label"><span>Midrange (500–2K Hz)</span><span id="eq-3b-val-1">0.0 dB</span></label>
+              <input type="range" class="settings-slider eq-simple-slider" data-simple-idx="1" min="-12" max="12" step="0.5" value="0">
+            </div>
+            <div class="settings-row">
+              <label class="settings-label"><span>Treble (4K–16K Hz)</span><span id="eq-3b-val-2">0.0 dB</span></label>
+              <input type="range" class="settings-slider eq-simple-slider" data-simple-idx="2" min="-12" max="12" step="0.5" value="0">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Built-In Lossless & Radio Player Drawer (v3.0 Winamp Heritage) -->
+      <div class="drawer-modal" id="drawer-local-player">
+        <div class="drawer-header">
+          <span class="drawer-title">💿 Lossless Deck &amp; Radio</span>
+          <button class="icon-btn" id="btn-close-player-drawer">
+            <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+
+        <div class="player-drawer-body">
+          <div class="player-action-bar">
+            <button class="card-action-btn primary" id="btn-pick-audio-files" style="flex:1;padding:8px 10px;font-size:11px;">+ Add FLAC / WAV / MP3</button>
+            <button class="eq-small-btn" id="btn-return-loopback" title="Stop Built-In Player and return to System Loopback">System Audio</button>
+          </div>
+
+          <div class="settings-row" style="margin: 8px 0;">
+            <label class="settings-label" for="slider-player-volume">
+              <span>Deck Output Volume (Live Speaker EQ DSP)</span>
+              <span id="player-vol-label">85%</span>
+            </label>
+            <input type="range" class="settings-slider" id="slider-player-volume" min="0" max="100" step="1" value="85">
+          </div>
+
+          <div class="settings-section-title" style="margin-top:6px;">Curated SomaFM Live Radio</div>
+          <div class="radio-chips-grid" id="radio-stations-grid"></div>
+
+          <div class="settings-section-header" style="margin-top:10px;">
+            <span class="settings-section-title">Playlist Queue (<span id="playlist-count">0</span>)</span>
+            <div style="display:flex;gap:6px;">
+              <button class="eq-small-btn" id="btn-player-shuffle" title="Shuffle">🔀</button>
+              <button class="eq-small-btn" id="btn-player-repeat" title="Repeat Track">🔁</button>
+              <button class="eq-small-btn" id="btn-player-clear" title="Clear Queue">Clear</button>
+            </div>
+          </div>
+          <div class="player-queue-list" id="player-queue-list">
+            <div class="vibe-empty-msg">Drop FLAC/WAV/MP3 files anywhere or click a SomaFM station above for direct live speaker EQ!</div>
+          </div>
+        </div>
+      </div>
 
       <!-- Slide-Up Synced Lyrics Sheet Drawer -->
       <div class="drawer-modal drawer-sheet" id="drawer-lyrics-sheet">
@@ -353,6 +499,16 @@
             <div class="vibe-rank-list" id="vibe-top-artists-list"></div>
           </div>
 
+          <div class="vibe-section">
+            <div class="settings-section-title">14-Day Listening Activity Heatmap</div>
+            <div class="vibe-heatmap-grid" id="vibe-heatmap-grid"></div>
+          </div>
+
+          <div class="vibe-section">
+            <div class="settings-section-title">Top Visualizers Paired</div>
+            <div class="vibe-viz-chips" id="vibe-top-viz-list"></div>
+          </div>
+
           <button class="vibe-generate-btn" id="btn-gen-summary-card">
             <span>✨ Generate Aesthetic Summary Card</span>
           </button>
@@ -389,8 +545,9 @@
           </div>
 
           <div class="card-modal-actions">
-            <button class="card-action-btn secondary" id="btn-copy-card">📋 Copy to Clipboard</button>
-            <button class="card-action-btn primary" id="btn-save-card">💾 Save High-Res PNG</button>
+            <button class="card-action-btn secondary" id="btn-copy-card">📋 Copy PNG</button>
+            <button class="card-action-btn secondary" id="btn-save-video-card">🎬 Export 5s Video</button>
+            <button class="card-action-btn primary" id="btn-save-card">💾 Save PNG</button>
           </div>
         </div>
       </div>
@@ -466,8 +623,11 @@
         </div>
 
         <div class="drawer-tabs" id="preset-tabs">
-          <button class="drawer-tab-btn active" data-tab="all">All Presets (<span id="total-preset-count">0</span>)</button>
-          <button class="drawer-tab-btn" data-tab="favorites">⭐ Favorites (<span id="fav-preset-count">0</span>)</button>
+          <button class="drawer-tab-btn active" data-tab="all">All (<span id="total-preset-count">0</span>)</button>
+          <button class="drawer-tab-btn" data-tab="favorites">⭐ Favs (<span id="fav-preset-count">0</span>)</button>
+          <button class="drawer-tab-btn" data-tab="chill">🌊 Chill</button>
+          <button class="drawer-tab-btn" data-tab="energy">⚡ Energy</button>
+          <button class="drawer-tab-btn" data-tab="custom">✨ Custom</button>
         </div>
 
         <div class="search-input-wrap">
@@ -505,8 +665,20 @@
                 <span>MilkDrop 2 (Butterchurn WebGL)</span>
               </label>
               <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="neon-fluid" checked>
+                <span>🌊 NEON Ferrofluid Liquid Ink (WebGL2)</span>
+              </label>
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="neon-outrun" checked>
+                <span>🌅 NEON Outrun 3D Horizon (WebGL2)</span>
+              </label>
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="neon-singularity" checked>
+                <span>🕳️ NEON Singularity 3D (WebGL2)</span>
+              </label>
+              <label class="visualizer-toggle-item">
                 <input type="checkbox" class="toggle-switch-input" data-viz-mode="spectrum" checked>
-                <span>16-Band LED Spectrum</span>
+                <span>24-Band LED Spectrum</span>
               </label>
               <label class="visualizer-toggle-item">
                 <input type="checkbox" class="toggle-switch-input" data-viz-mode="oscilloscope" checked>
@@ -514,7 +686,7 @@
               </label>
               <label class="visualizer-toggle-item">
                 <input type="checkbox" class="toggle-switch-input" data-viz-mode="lyrics">
-                <span>🎤 Kinetic Lyrics Teleprompter View</span>
+                <span>🎤 Synced Karaoke Lyrics View</span>
               </label>
               <label class="visualizer-toggle-item">
                 <input type="checkbox" class="toggle-switch-input" data-viz-mode="particles">
@@ -522,7 +694,7 @@
               </label>
               <label class="visualizer-toggle-item">
                 <input type="checkbox" class="toggle-switch-input" data-viz-mode="grid">
-                <span>Synthwave 3D Outrun Grid</span>
+                <span>Synthwave 2D Classic Grid</span>
               </label>
               <label class="visualizer-toggle-item">
                 <input type="checkbox" class="toggle-switch-input" data-viz-mode="matrix">
@@ -532,6 +704,29 @@
                 <input type="checkbox" class="toggle-switch-input" data-viz-mode="art">
                 <span>Album Art Focus View</span>
               </label>
+            </div>
+          </div>
+
+          <div>
+            <div class="settings-section-title">Hardware Deck Skin (v3.0)</div>
+            <div class="settings-item-subtext">Transforms the chrome &amp; bezel styling while keeping live UltraBlur color adaptation</div>
+            <div class="settings-grid-cards" id="deck-skin-selector">
+              <div class="style-card active" data-skin="obsidian">
+                <span class="style-card-title">Obsidian Glass</span>
+                <span class="style-card-desc">Signature translucent glass</span>
+              </div>
+              <div class="style-card" data-skin="winamp">
+                <span class="style-card-title">Winamp 2.x Neon</span>
+                <span class="style-card-desc">Classic charcoal LCD rack</span>
+              </div>
+              <div class="style-card" data-skin="sonyes">
+                <span class="style-card-title">Sony ES Titanium</span>
+                <span class="style-card-desc">Brushed champagne hi-fi</span>
+              </div>
+              <div class="style-card" data-skin="studio">
+                <span class="style-card-title">Studio Minimal</span>
+                <span class="style-card-desc">Matte mastering console</span>
+              </div>
             </div>
           </div>
 
@@ -693,6 +888,25 @@
             <input type="checkbox" class="toggle-switch-input" id="toggle-edge-snapping" checked>
           </div>
 
+          <div class="settings-row-inline" style="margin-top: 8px;">
+            <div>
+              <div style="font-size: 11px; font-weight: 600;">Global Background Hotkeys</div>
+              <div class="settings-item-subtext">Ctrl+Alt+Space (Next Preset), Ctrl+Alt+V (Mini Pill), Ctrl+Alt+F (Fav)</div>
+            </div>
+            <input type="checkbox" class="toggle-switch-input" id="toggle-global-hotkeys">
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="select-render-scale">WebGL Render Resolution Scale (Performance)</label>
+            <div class="settings-item-subtext">Lowers GPU load on 4K / 144Hz+ displays while keeping MilkDrop &amp; NEON Shaders crisp</div>
+            <select class="settings-select" id="select-render-scale">
+              <option value="1.0">Native 100% (Maximum Sharpness)</option>
+              <option value="0.85">Sharp 85% (Recommended for 1440p/4K)</option>
+              <option value="0.75">Balanced 75% (High FPS / Low GPU)</option>
+              <option value="0.6">Eco 60% (Ultra Low Laptop / Handheld GPU)</option>
+            </select>
+          </div>
+
           <div class="settings-row">
             <label class="settings-label" for="select-idle-fps">Silent Audio FPS Cap (Power Saver)</label>
             <div class="settings-item-subtext">Limits rendering rate when waiting for audio to save CPU & battery</div>
@@ -705,12 +919,19 @@
 
           <div class="settings-row">
             <label class="settings-label" for="audio-source-select">Audio Capture Source</label>
-            <div class="settings-item-subtext">Choose between live system audio loopback, demo synth, or microphone</div>
+            <div class="settings-item-subtext">System loopback, Built-In Lossless Deck (Live Speaker EQ), demo synth, or mic</div>
             <select class="settings-select" id="audio-source-select">
               <option value="loopback">System Audio Loopback (WASAPI / PipeWire)</option>
+              <option value="player">Built-In Lossless &amp; Radio Deck (Direct Speaker EQ)</option>
               <option value="synth">Ambient Demo Synth (Offline Mode)</option>
               <option value="mic">Microphone / Line-In</option>
             </select>
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="input-preferred-app">Pin Media HUD to Specific App (Optional)</label>
+            <div class="settings-item-subtext">e.g. "spotify", "tidal", "vlc" — ignores browser tabs &amp; Discord calls (leave blank for Auto)</div>
+            <input type="text" class="search-input" id="input-preferred-app" placeholder="Auto (All Media Apps)" style="margin-top:4px;">
           </div>
 
           <div class="bazzite-tip-card" id="bazzite-quick-tip" style="display: none;">
@@ -770,11 +991,25 @@
           </div>
 
           <div style="margin-top: 14px;">
-            <div class="settings-section-title">Real-Time BPM & Tempo Beat-Sync</div>
-            <div class="settings-item-subtext">Locks ambient pulses and animations to music tempo in real time</div>
+            <div class="settings-section-title">Real-Time BPM &amp; Auto-Vibe Director</div>
+            <div class="settings-item-subtext">Locks ambient pulses, MilkDrop moods, and visualizers to your music's live energy</div>
             <div class="settings-row-inline" style="margin-top: 8px;">
-              <span>Enable Beat-Tracking & Pulse Sync</span>
+              <span>Enable Beat-Tracking &amp; Pulse Sync</span>
               <input type="checkbox" class="toggle-switch-input" id="toggle-bpm-sync">
+            </div>
+            <div class="settings-row-inline" style="margin-top: 8px;">
+              <div>
+                <div style="font-size: 11px; font-weight: 600;">Auto-Vibe Director (Smart Mood Switching)</div>
+                <div class="settings-item-subtext">Automatically adapts visualizer &amp; drift speed between Chill, Groove &amp; Peak Rave</div>
+              </div>
+              <input type="checkbox" class="toggle-switch-input" id="toggle-auto-vibe">
+            </div>
+            <div class="settings-row-inline" style="margin-top: 8px;">
+              <div>
+                <div style="font-size: 11px; font-weight: 600;">BPM-Matched MilkDrop Auto-Cycle</div>
+                <div class="settings-item-subtext">Selects chill presets below 102 BPM and high-energy presets above 124 BPM</div>
+              </div>
+              <input type="checkbox" class="toggle-switch-input" id="toggle-bpm-smart-cycle">
             </div>
           </div>
         </div>
@@ -804,6 +1039,38 @@
               <div class="settings-item-subtext">Instantly mutes and hides all Discord activity</div>
             </div>
             <input type="checkbox" class="toggle-switch-input" id="toggle-discord-ghost">
+          </div>
+
+          <!-- Local LAN Smart Lighting Bridge (v3.0) -->
+          <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-subtle);">
+            <div class="settings-section-title">💡 Local LAN Smart Lighting Sync</div>
+            <div class="settings-item-subtext">Stream live UltraBlur album colors &amp; bass pulses over local LAN (zero cloud)</div>
+            <div class="settings-row-inline" style="margin-top: 8px;">
+              <span>Enable Smart Lighting Sync</span>
+              <input type="checkbox" class="toggle-switch-input" id="toggle-lights-enabled">
+            </div>
+            <div style="display:flex;gap:6px;margin-top:8px;">
+              <select class="settings-select" id="select-lights-protocol" style="width:115px;">
+                <option value="wled">WLED UDP</option>
+                <option value="govee">Govee LAN</option>
+                <option value="hue">Philips Hue</option>
+              </select>
+              <input type="text" class="search-input" id="input-lights-host" placeholder="Device IP (e.g. 192.168.1.50)" style="flex:1;">
+              <button class="eq-small-btn" id="btn-lights-test" title="Send Test Cyan Pulse">Test</button>
+            </div>
+            <div class="settings-row" id="hue-extra-row" style="display:none;margin-top:8px;">
+              <input type="text" class="search-input" id="input-lights-hue-key" placeholder="Hue Bridge API Username / Key">
+            </div>
+          </div>
+
+          <!-- Profile Backup & Restore (v3.0) -->
+          <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-subtle);">
+            <div class="settings-section-title">📦 Profile Backup &amp; Restore</div>
+            <div class="settings-item-subtext">Export or restore themes, EQ curves, custom .milk/.glsl presets, favorites &amp; Vibe Log</div>
+            <div style="display:flex;gap:8px;margin-top:8px;">
+              <button class="eq-small-btn" id="btn-export-profile" style="flex:1;padding:7px;">⬇ Export Profile JSON</button>
+              <button class="eq-small-btn" id="btn-import-profile" style="flex:1;padding:7px;">⬆ Import Profile JSON</button>
+            </div>
           </div>
         </div>
 
@@ -892,11 +1159,15 @@
   <script src="js/settings-manager.js"></script>
   <script src="js/ultrablur.js"></script>
   <script src="js/audio-engine.js"></script>
+  <script src="js/equalizer.js"></script>
+  <script src="js/local-player.js"></script>
+  <script src="js/auto-vibe.js"></script>
   <script src="js/pomodoro.js"></script>
   <script src="js/bpm-engine.js"></script>
   <script src="js/lyrics-engine.js"></script>
   <script src="js/vibe-log.js"></script>
   <script src="js/visualizers/butterchurn-manager.js"></script>
+  <script src="js/visualizers/neon-shaders.js"></script>
   <script src="js/visualizers/spectrum-analyzer.js"></script>
   <script src="js/visualizers/crt-oscilloscope.js"></script>
   <script src="js/visualizers/synthwave-grid.js"></script>

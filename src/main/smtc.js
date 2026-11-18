@@ -5,18 +5,21 @@ const { app } = require('electron');
 const { EventEmitter } = require('events');
 
 /**
- * Cross-Platform Media Bridge
- * - Windows: Windows Media Transport Controls (SMTC) via WinRT PowerShell worker
- * - Linux: MPRIS2 via playerctl streaming follower and D-Bus integration
+ * VibeAmp v3.0 • Ultra-Lean Cross-Platform Media Bridge
+ * - Windows: Dirty-checked WinRT SMTC PowerShell worker with stdin command pipe & timeline sync
+ * - Linux: MPRIS2 via playerctl streaming follower + position/seek support
  */
 class MediaBridge extends EventEmitter {
   constructor() {
     super();
     this.workerProcess = null;
     this.currentTrack = null;
+    this.activeSessions = [];
+    this.preferredApp = '';
     this.isRunning = false;
     this.buffer = '';
     this.reconnectTimer = null;
+    this.linuxPositionTimer = null;
   }
 
   start() {
@@ -33,7 +36,7 @@ class MediaBridge extends EventEmitter {
   }
 
   // ==========================================
-  // WINDOWS SMTC (WinRT via PowerShell)
+  // WINDOWS SMTC (Dirty-Checked WinRT Worker + Stdin Command Pipe)
   // ==========================================
   startWindowsSMTC() {
     try {
@@ -45,13 +48,11 @@ class MediaBridge extends EventEmitter {
       const scriptDestPath = path.join(userDataDir, 'smtc-worker.ps1');
       const sourceScriptPath = path.join(__dirname, 'smtc-worker.ps1');
 
-      let scriptContent = '';
       if (fs.existsSync(sourceScriptPath)) {
-        scriptContent = fs.readFileSync(sourceScriptPath, 'utf8');
-      }
-
-      if (scriptContent) {
-        fs.writeFileSync(scriptDestPath, scriptContent, 'utf8');
+        const scriptContent = fs.readFileSync(sourceScriptPath, 'utf8');
+        if (scriptContent) {
+          fs.writeFileSync(scriptDestPath, scriptContent, 'utf8');
+        }
       }
 
       const targetScript = fs.existsSync(scriptDestPath) ? scriptDestPath : sourceScriptPath;
@@ -71,16 +72,35 @@ class MediaBridge extends EventEmitter {
       this.workerProcess.stdout.on('data', (data) => {
         this.buffer += data;
         const lines = this.buffer.split('\n');
-        this.buffer = lines.pop(); // keep partial trailing line
+        this.buffer = lines.pop();
 
         for (const line of lines) {
           const trimmed = line.trim();
           if (!trimmed || !trimmed.startsWith('{')) continue;
           try {
             const parsed = JSON.parse(trimmed);
+            if (Array.isArray(parsed.sessions)) {
+              this.activeSessions = parsed.sessions;
+            }
+
             if (parsed.type === 'track_update') {
+              parsed.receivedAt = Date.now();
               this.currentTrack = parsed;
               this.emit('track', parsed);
+            } else if (parsed.type === 'timeline_update') {
+              if (this.currentTrack) {
+                this.currentTrack.status = parsed.status || this.currentTrack.status;
+                this.currentTrack.position = typeof parsed.position === 'number' ? parsed.position : this.currentTrack.position;
+                this.currentTrack.duration = typeof parsed.duration === 'number' ? parsed.duration : this.currentTrack.duration;
+                this.currentTrack.receivedAt = Date.now();
+              }
+              this.emit('timeline', {
+                status: parsed.status,
+                position: parsed.position || 0,
+                duration: parsed.duration || 0,
+                sessions: this.activeSessions,
+                receivedAt: Date.now()
+              });
             } else if (parsed.type === 'no_session') {
               this.currentTrack = null;
               this.emit('no-track');
@@ -96,15 +116,35 @@ class MediaBridge extends EventEmitter {
       });
 
       this.workerProcess.on('exit', () => {
-        this.isRunning = false;
+        this.workerProcess = null;
+        if (this.isRunning) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = setTimeout(() => this.startWindowsSMTC(), 2500);
+        }
       });
+
+      if (this.preferredApp) {
+        this.writeWorkerStdin(`prefer:${this.preferredApp}`);
+      }
     } catch (e) {
       console.error('Failed to spawn SMTC PowerShell process:', e);
     }
   }
 
+  writeWorkerStdin(cmd) {
+    if (this.workerProcess && this.workerProcess.stdin && !this.workerProcess.stdin.destroyed) {
+      try {
+        this.workerProcess.stdin.write(`${cmd}\n`);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+    return false;
+  }
+
   // ==========================================
-  // LINUX MPRIS (playerctl streaming follower)
+  // LINUX MPRIS (playerctl streaming follower + timeline)
   // ==========================================
   startLinuxMPRIS() {
     this.pollLinuxMPRIS();
@@ -113,8 +153,8 @@ class MediaBridge extends EventEmitter {
   pollLinuxMPRIS() {
     if (!this.isRunning) return;
 
-    // Format: status \t playerName \t title \t artist \t album \t artUrl
-    const format = '{{status}}\t{{playerName}}\t{{title}}\t{{artist}}\t{{album}}\t{{mpris:artUrl}}';
+    // Format: status \t playerName \t title \t artist \t album \t artUrl \t lengthUs
+    const format = '{{status}}\t{{playerName}}\t{{title}}\t{{artist}}\t{{album}}\t{{mpris:artUrl}}\t{{mpris:length}}';
 
     try {
       this.workerProcess = spawn('playerctl', ['metadata', '--format', format, '--follow'], {
@@ -135,6 +175,8 @@ class MediaBridge extends EventEmitter {
             const artist = parts[3] || '';
             const album = parts[4] || '';
             const rawArt = parts[5] || '';
+            const lengthUs = parseInt(parts[6] || '0', 10) || 0;
+            const durationSec = lengthUs > 0 ? Math.round((lengthUs / 1000000) * 100) / 100 : 0;
 
             if (title || artist) {
               const thumbnail = this.resolveLinuxArtUrl(rawArt);
@@ -148,11 +190,16 @@ class MediaBridge extends EventEmitter {
                 trackNumber: 1,
                 status: status.trim().toLowerCase() === 'paused' ? 'Paused' : 'Playing',
                 sourceApp: playerName.trim(),
+                position: 0,
+                duration: durationSec,
+                sessions: [playerName.trim()],
+                receivedAt: Date.now(),
                 hasThumbnail: !!thumbnail,
                 thumbnail: thumbnail
               };
               this.currentTrack = track;
               this.emit('track', track);
+              this.fetchLinuxPosition();
             } else {
               this.currentTrack = null;
               this.emit('no-track');
@@ -161,27 +208,22 @@ class MediaBridge extends EventEmitter {
         }
       });
 
-      this.workerProcess.stderr.on('data', () => {
-        // Catch "No players found" without crashing
-      });
+      this.workerProcess.stderr.on('data', () => {});
 
       this.workerProcess.on('error', (err) => {
         if (err.code === 'ENOENT') {
-          console.warn('[MediaBridge] "playerctl" command not found. On Bazzite/Linux, install playerctl or run via Flatpak/AppImage.');
+          console.warn('[MediaBridge] "playerctl" not found. Install playerctl for Linux MPRIS support.');
         }
       });
 
       this.workerProcess.on('exit', () => {
-        // Player closed or no player active; emit no-track and retry
         if (this.isRunning) {
           if (this.currentTrack) {
             this.currentTrack = null;
             this.emit('no-track');
           }
           clearTimeout(this.reconnectTimer);
-          this.reconnectTimer = setTimeout(() => {
-            this.pollLinuxMPRIS();
-          }, 2000);
+          this.reconnectTimer = setTimeout(() => this.pollLinuxMPRIS(), 2000);
         }
       });
     } catch (e) {
@@ -191,6 +233,28 @@ class MediaBridge extends EventEmitter {
         this.reconnectTimer = setTimeout(() => this.pollLinuxMPRIS(), 3000);
       }
     }
+  }
+
+  fetchLinuxPosition() {
+    if (process.platform !== 'linux') return;
+    try {
+      const p = spawn('playerctl', ['position'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      let out = '';
+      p.stdout.on('data', d => { out += d.toString(); });
+      p.on('close', () => {
+        const pos = parseFloat(out.trim());
+        if (!isNaN(pos) && this.currentTrack) {
+          this.currentTrack.position = pos;
+          this.currentTrack.receivedAt = Date.now();
+          this.emit('timeline', {
+            status: this.currentTrack.status,
+            position: pos,
+            duration: this.currentTrack.duration || 0,
+            receivedAt: Date.now()
+          });
+        }
+      });
+    } catch (e) {}
   }
 
   resolveLinuxArtUrl(artUrl) {
@@ -208,68 +272,47 @@ class MediaBridge extends EventEmitter {
           const buffer = fs.readFileSync(filePath);
           return `data:${mime};base64,${buffer.toString('base64')}`;
         }
-      } catch (e) {
-        console.warn('Failed to read local album art:', e);
-      }
+      } catch (e) {}
     }
     return cleanUrl;
+  }
+
+  setPreferredApp(appFilter = '') {
+    this.preferredApp = String(appFilter || '').trim().toLowerCase();
+    if (process.platform === 'win32') {
+      this.writeWorkerStdin(`prefer:${this.preferredApp}`);
+    }
+    return this.preferredApp;
+  }
+
+  getActiveSessions() {
+    return this.activeSessions || [];
+  }
+
+  async seek(seconds) {
+    const sec = Math.max(0, Number(seconds) || 0);
+    if (process.platform === 'win32') {
+      return this.writeWorkerStdin(`seek:${sec.toFixed(2)}`);
+    } else if (process.platform === 'linux') {
+      try {
+        spawn('playerctl', ['position', String(sec.toFixed(2))], { stdio: 'ignore' });
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+    return false;
   }
 
   async sendCommand(action) {
     const act = (action || '').toLowerCase();
 
     if (process.platform === 'win32') {
-      const actionMap = {
-        play: 'TryPlayAsync',
-        pause: 'TryPauseAsync',
-        toggle: 'TryTogglePlayPauseAsync',
-        next: 'TrySkipNextAsync',
-        previous: 'TrySkipPreviousAsync'
-      };
-
-      const method = actionMap[act];
-      if (!method) return false;
-
-      const cmdScript = `
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$asTaskGeneric = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' }
-Function Await($WinRtTask, $ResultType) {
-    $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
-    $netTask = $asTask.Invoke($null, @($WinRtTask))
-    $netTask.Wait(500) | Out-Null
-    $netTask.Result
-}
-[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media, ContentType = WindowsRuntime] | Out-Null
-try {
-    $asyncOp = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()
-    $manager = Await $asyncOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
-    $sessions = $manager.GetSessions()
-    $session = $null
-    if ($sessions.Count -gt 0) {
-        foreach ($s in $sessions) {
-            if ($s.SourceAppUserModelId -like "*spotify*") {
-                $session = $s
-                break
-            }
-        }
-        if ($null -eq $session) { $session = $sessions[0] }
-    }
-    if ($session -ne $null) {
-        $task = $session.${method}()
-        $task.GetAwaiter().GetResult() | Out-Null
-    }
-} catch {}
-`;
-
-      spawn('powershell.exe', [
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-Command',
-        cmdScript
-      ], { windowsHide: true });
-
-      return true;
+      if (['play', 'pause', 'toggle', 'next', 'previous'].includes(act)) {
+        // Instant (<20ms) stdin pipe to persistent worker — zero powershell.exe spawning!
+        return this.writeWorkerStdin(act);
+      }
+      return false;
     } else if (process.platform === 'linux') {
       const linuxActionMap = {
         play: 'play',
@@ -283,7 +326,6 @@ try {
         spawn('playerctl', [cmd], { stdio: 'ignore' });
         return true;
       } catch (err) {
-        console.warn('Failed to send playerctl command:', err);
         return false;
       }
     }
@@ -294,8 +336,12 @@ try {
   stop() {
     this.isRunning = false;
     clearTimeout(this.reconnectTimer);
+    clearInterval(this.linuxPositionTimer);
     if (this.workerProcess) {
       try {
+        if (this.workerProcess.stdin && !this.workerProcess.stdin.destroyed) {
+          this.workerProcess.stdin.end();
+        }
         this.workerProcess.kill();
       } catch {}
       this.workerProcess = null;

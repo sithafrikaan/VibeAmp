@@ -1,18 +1,21 @@
 /**
- * VibeAmp • Master Application Coordinator
- * High-refresh rate delta-time animation loop, Kinetic Synced Lyrics,
- * Vibe Log Analytics & Card Generator, Gravitational Particles, Screen Snapping,
- * Custom Theme & Palette Studio, Drag-and-Drop .milk Preset Loader, and Album Art Bass Thump.
+ * VibeAmp v3.0 NEON • Master Application Coordinator
+ * - Hyper-Performance Loop: 0% GPU pause when minimized/hidden, rAF-coalesced active-canvas resizing,
+ *   zero per-frame settings lookups, GPU-only VU/Art/Progress transforms, unified lyrics ticking.
+ * - Next-Gen Visualizers: MilkDrop 2 WebGL + NEON WebGL2 Shaders (Ferrofluid, Outrun 3D, Singularity 3D,
+ *   Custom .glsl Shadertoy drop) + Hyper-Optimized 2D Suite.
+ * - Bulletproof 10-Band Audiophile EQ + Built-In Lossless & SomaFM Radio Deck + Hardware Skins +
+ *   Auto-Vibe Director + Smart LAN Lighting + Vibe Log 2.0 + Profile Backup/Restore.
  */
 document.addEventListener('DOMContentLoaded', async () => {
   const appContainer = document.getElementById('app-container');
 
-  // 1. Initialize Settings Manager
+  // 1. Initialize Core Subsystems
   const settings = new SettingsManager();
-
-  // 2. Initialize Subsystems
   const ultraBlur = new UltraBlurEngine('ultrablur-canvas');
   const audioEngine = new AudioEngine();
+  const equalizer = new EqualizerEngine(audioEngine, ultraBlur);
+  const localPlayer = new LocalPlayerEngine(audioEngine);
   const pomodoro = new PomodoroEngine(ultraBlur);
   const bpmEngine = new BPMEngine(ultraBlur);
   const deckHud = new DeckHUD(ultraBlur);
@@ -20,24 +23,36 @@ document.addEventListener('DOMContentLoaded', async () => {
   const vibeLog = new VibeLogEngine(ultraBlur);
 
   const butterchurnManager = new ButterchurnManager('canvas-butterchurn');
+  const neonShaders = new NeonShaderEngine('canvas-neon-gl');
   const spectrumAnalyzer = new SpectrumAnalyzer('canvas-2d');
   const crtOscilloscope = new CRTOscilloscope('canvas-2d');
   const synthwaveGrid = new SynthwaveGridVisualizer('canvas-2d');
   const matrixRain = new MatrixRainVisualizer('canvas-2d');
   const particleVortex = new ParticleVortexVisualizer('canvas-2d');
 
+  // Hot-loop cached state (zero settings.get() calls inside requestAnimationFrame!)
   let currentVisualizerMode = settings.get('activeVisualizer') || 'milkdrop';
   let currentLayoutMode = settings.get('layoutMode') || 'dock';
+  let currentDeckSkin = settings.get('deckSkin') || 'obsidian';
   let currentPresetFilterTab = 'all';
   let currentIdleFpsCap = settings.get('idleFpsCap') || '60';
+  let cachedArtPulse = settings.get('artBassPulse') !== undefined ? settings.get('artBassPulse') : 1.0;
+  let cachedEnabledVisualizers = settings.get('enabledVisualizers') || ['milkdrop', 'neon-fluid', 'neon-outrun', 'neon-singularity', 'spectrum', 'oscilloscope'];
+  let cachedRenderScale = Number(settings.get('renderScale')) || 1.0;
+
+  let isWindowVisible = true;
   let lastRenderTime = performance.now();
   let fpsCounter = 0;
   let lastFpsTime = performance.now();
+  let smoothedFrameMs = 0;
   let userActiveTimeout = null;
   let toastTimeout = null;
+  let resizeRafPending = false;
+  let presetSearchTimer = null;
 
   // DOM Elements
   const canvasButterchurn = document.getElementById('canvas-butterchurn');
+  const canvasNeonGl = document.getElementById('canvas-neon-gl');
   const canvas2D = document.getElementById('canvas-2d');
   const artFocusView = document.getElementById('art-focus-view');
   const artFocusCard = document.querySelector('.art-focus-card');
@@ -45,20 +60,32 @@ document.addEventListener('DOMContentLoaded', async () => {
   const visualizerStage = document.getElementById('visualizer-stage');
   const modeSelector = document.getElementById('mode-selector');
   const fpsDisplay = document.getElementById('fps-display');
+  const perfHudPopover = document.getElementById('perf-hud-popover');
+  const perfEngineEl = document.getElementById('perf-engine');
+  const perfFrameTimeEl = document.getElementById('perf-frametime');
+  const perfScaleEl = document.getElementById('perf-scale');
+  const perfBandsEl = document.getElementById('perf-bands');
+  const perfStatusEl = document.getElementById('perf-status');
   const presetNameLabel = document.getElementById('preset-name-label');
   const presetHud = document.getElementById('preset-hud');
   const miniTrackTitle = document.getElementById('mini-track-title');
   const dragDropOverlay = document.getElementById('drag-drop-overlay');
   const toastEl = document.getElementById('toast-notification');
 
-  // Layout Switcher
+  // Header & Layout Buttons
   const btnLayoutMode = document.getElementById('btn-layout-mode');
   const layoutModeSelector = document.getElementById('layout-mode-selector');
+  const deckSkinSelector = document.getElementById('deck-skin-selector');
+  const btnAutoVibe = document.getElementById('btn-auto-vibe');
+  const btnEqualizer = document.getElementById('btn-equalizer');
+  const btnLocalPlayer = document.getElementById('btn-local-player');
 
-  // Drawer Modals
+  // Drawers
   const drawerPreset = document.getElementById('drawer-preset-search');
   const drawerSettings = document.getElementById('drawer-settings');
   const drawerVibeLog = document.getElementById('drawer-vibe-log');
+  const drawerEq = document.getElementById('drawer-eq');
+  const drawerLocalPlayer = document.getElementById('drawer-local-player');
   const presetSearchInput = document.getElementById('preset-search-input');
   const presetListContainer = document.getElementById('preset-list-container');
   const presetTabs = document.getElementById('preset-tabs');
@@ -92,10 +119,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   const pomoBreakLabel = document.getElementById('pomo-break-label');
   const pomodoroHeaderBadge = document.getElementById('pomodoro-header-badge');
   const toggleBpmSync = document.getElementById('toggle-bpm-sync');
+  const toggleAutoVibe = document.getElementById('toggle-auto-vibe');
+  const toggleBpmSmartCycle = document.getElementById('toggle-bpm-smart-cycle');
   const toggleEdgeSnapping = document.getElementById('toggle-edge-snapping');
+  const toggleGlobalHotkeys = document.getElementById('toggle-global-hotkeys');
+  const selectRenderScale = document.getElementById('select-render-scale');
+  const inputPreferredApp = document.getElementById('input-preferred-app');
   const toggleDiscordRpc = document.getElementById('toggle-discord-rpc');
   const toggleDiscordWhitelist = document.getElementById('toggle-discord-whitelist');
   const toggleDiscordGhost = document.getElementById('toggle-discord-ghost');
+  const toggleLightsEnabled = document.getElementById('toggle-lights-enabled');
+  const selectLightsProtocol = document.getElementById('select-lights-protocol');
+  const inputLightsHost = document.getElementById('input-lights-host');
+  const inputLightsHueKey = document.getElementById('input-lights-hue-key');
+  const hueExtraRow = document.getElementById('hue-extra-row');
+  const btnLightsTest = document.getElementById('btn-lights-test');
+  const btnExportProfile = document.getElementById('btn-export-profile');
+  const btnImportProfile = document.getElementById('btn-import-profile');
+
   const themeSelector = document.getElementById('theme-selector');
   const vuStyleSelector = document.getElementById('vu-style-selector');
   const sliderSpeed = document.getElementById('slider-ultrablur-speed');
@@ -111,14 +152,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   const sliderBlendTime = document.getElementById('slider-blend-time');
   const blendValLabel = document.getElementById('blend-val-label');
 
-  // Window Controls
+  // Window Controls & MilkDrop HUD
   const btnPin = document.getElementById('btn-pin');
   const btnMin = document.getElementById('btn-minimize');
   const btnMax = document.getElementById('btn-maximize');
   const btnClose = document.getElementById('btn-close');
   const btnSettings = document.getElementById('btn-settings');
 
-  // HUD Buttons
   const btnFavPreset = document.getElementById('hud-fav-preset');
   const btnPrevPreset = document.getElementById('hud-prev-preset');
   const btnNextPreset = document.getElementById('hud-next-preset');
@@ -128,60 +168,103 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnLockPreset = document.getElementById('hud-lock-preset');
   const btnSearchPreset = document.getElementById('hud-search-preset');
 
-  // Toast Notification Helper
-  function showToast(message, duration = 3000) {
+  function showToast(message, duration = 2800) {
     if (!toastEl) return;
     toastEl.textContent = message;
     toastEl.classList.add('show');
     clearTimeout(toastTimeout);
-    toastTimeout = setTimeout(() => {
-      toastEl.classList.remove('show');
-    }, duration);
+    toastTimeout = setTimeout(() => toastEl.classList.remove('show'), duration);
   }
 
-  // Available Visualizer Modes Definition
+  function closeAllDrawers(exceptEl = null) {
+    [drawerPreset, drawerSettings, drawerVibeLog, drawerEq, drawerLocalPlayer, lyricsEngine.sheetDrawer, vibeLog.cardModal, modalThemeStudio]
+      .forEach(d => {
+        if (d && d !== exceptEl) d.classList.remove('open');
+      });
+  }
+
+  // Available Visualizer Modes (v2.1 Classic + v3.0 NEON WebGL2 Shaders)
   const ALL_VISUALIZERS = [
     { id: 'milkdrop', label: 'MilkDrop', title: 'MilkDrop 2 (Butterchurn WebGL)' },
-    { id: 'spectrum', label: 'Spectrum', title: '16-Band LED Spectrum' },
+    { id: 'neon-fluid', label: 'Fluid', title: 'NEON Ferrofluid Liquid Ink (WebGL2)' },
+    { id: 'neon-outrun', label: 'Outrun 3D', title: 'NEON Raymarched Outrun 3D Horizon (WebGL2)' },
+    { id: 'neon-singularity', label: 'Singularity', title: 'NEON Cybernetic Singularity 3D (WebGL2)' },
+    { id: 'spectrum', label: 'Spectrum', title: '24-Band LED Spectrum' },
     { id: 'oscilloscope', label: 'Scope', title: 'Phosphor CRT Oscilloscope' },
-    { id: 'lyrics', label: 'Lyrics', title: 'Kinetic Synced Lyrics Studio' },
+    { id: 'lyrics', label: 'Lyrics', title: 'Synced Karaoke Lyrics Studio' },
     { id: 'particles', label: 'Particles', title: 'Gravitational Particle Vortex' },
-    { id: 'grid', label: 'Grid', title: 'Synthwave 3D Outrun Grid' },
+    { id: 'grid', label: 'Grid', title: 'Synthwave 2D Classic Grid' },
     { id: 'matrix', label: 'Matrix', title: 'Matrix Digital Rain' },
     { id: 'art', label: 'Art', title: 'Album Art Focus View' }
   ];
 
-  // 3. Responsive Canvas Resize System
-  function handleAllResizes() {
+  const NEON_MODES = ['neon-fluid', 'neon-outrun', 'neon-singularity', 'neon-custom'];
+  const CANVAS_2D_MODES = ['spectrum', 'oscilloscope', 'grid', 'matrix', 'particles'];
+
+  // Auto-Vibe Director
+  const autoVibe = new AutoVibeDirector(ultraBlur, (chosenMode, mood) => {
+    setVisualizerMode(chosenMode);
+    showToast(`✨ Auto-Vibe (${mood.toUpperCase()}) ➔ ${chosenMode.toUpperCase()}`, 2200);
+  });
+
+  // 2. Unified rAF-Coalesced Resize Coordinator (Zero Duplicate Resizes!)
+  function resizeActiveCanvases() {
+    resizeRafPending = false;
     ultraBlur.resize();
-    butterchurnManager.resize();
-    spectrumAnalyzer.resize();
-    crtOscilloscope.resize();
-    synthwaveGrid.resize();
-    matrixRain.resize();
-    particleVortex.resize();
+    if (currentVisualizerMode === 'milkdrop') butterchurnManager.resize();
+    else if (NEON_MODES.includes(currentVisualizerMode)) neonShaders.resize();
+    else if (currentVisualizerMode === 'spectrum') spectrumAnalyzer.resize();
+    else if (currentVisualizerMode === 'oscilloscope') crtOscilloscope.resize();
+    else if (currentVisualizerMode === 'grid') synthwaveGrid.resize();
+    else if (currentVisualizerMode === 'matrix') matrixRain.resize();
+    else if (currentVisualizerMode === 'particles') particleVortex.resize();
+
+    if (drawerEq && drawerEq.classList.contains('open')) {
+      equalizer.resizeCanvas();
+    }
   }
 
-  window.addEventListener('resize', handleAllResizes);
+  function scheduleResize() {
+    if (resizeRafPending) return;
+    resizeRafPending = true;
+    requestAnimationFrame(resizeActiveCanvases);
+  }
+
   if (window.ResizeObserver && visualizerStage) {
-    const ro = new ResizeObserver(() => handleAllResizes());
+    const ro = new ResizeObserver(() => scheduleResize());
     ro.observe(visualizerStage);
     ro.observe(appContainer);
+  } else {
+    window.addEventListener('resize', scheduleResize);
   }
 
-  // 4. Dynamic Visualizer Pill Renderer
+  // Visibility / Minimize Pause Listener (True 0% GPU when hidden or minimized!)
+  function updateVisibilityState(visible) {
+    isWindowVisible = !!visible && !document.hidden;
+    if (isWindowVisible) {
+      lastRenderTime = performance.now();
+      scheduleResize();
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => updateVisibilityState(!document.hidden));
+  if (window.winampNext && window.winampNext.window && window.winampNext.window.onVisibilityChange) {
+    window.winampNext.window.onVisibilityChange((vis) => updateVisibilityState(vis));
+  }
+
+  // 3. Dynamic Visualizer Pill Renderer
   function renderVisualizerPills() {
     if (!modeSelector) return;
     modeSelector.innerHTML = '';
-    const enabled = settings.get('enabledVisualizers') || ['milkdrop', 'spectrum', 'oscilloscope'];
+    cachedEnabledVisualizers = settings.get('enabledVisualizers') || ['milkdrop', 'neon-fluid', 'neon-outrun', 'spectrum', 'oscilloscope'];
 
-    if (!enabled.includes(currentVisualizerMode)) {
-      currentVisualizerMode = enabled[0] || 'milkdrop';
+    if (!cachedEnabledVisualizers.includes(currentVisualizerMode) && currentVisualizerMode !== 'neon-custom') {
+      currentVisualizerMode = cachedEnabledVisualizers[0] || 'milkdrop';
       settings.set('activeVisualizer', currentVisualizerMode);
     }
 
     ALL_VISUALIZERS.forEach(viz => {
-      if (enabled.includes(viz.id)) {
+      if (cachedEnabledVisualizers.includes(viz.id)) {
         const pill = document.createElement('button');
         pill.className = `mode-pill ${viz.id === currentVisualizerMode ? 'active' : ''}`;
         pill.dataset.mode = viz.id;
@@ -197,7 +280,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function syncVisualizerCheckboxes() {
     if (!visualizerToggleList) return;
-    const enabled = settings.get('enabledVisualizers') || ['milkdrop', 'spectrum', 'oscilloscope'];
+    const enabled = settings.get('enabledVisualizers') || [];
     visualizerToggleList.querySelectorAll('input[data-viz-mode]').forEach(input => {
       input.checked = enabled.includes(input.dataset.vizMode);
     });
@@ -206,29 +289,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (visualizerToggleList) {
     visualizerToggleList.addEventListener('change', (e) => {
       const input = e.target.closest('input[data-viz-mode]');
-      if (input) {
-        let enabled = [...(settings.get('enabledVisualizers') || ['milkdrop', 'spectrum', 'oscilloscope'])];
-        const mode = input.dataset.vizMode;
-        if (input.checked) {
-          if (!enabled.includes(mode)) enabled.push(mode);
-        } else {
-          if (enabled.length > 1) {
-            enabled = enabled.filter(m => m !== mode);
-          } else {
-            input.checked = true;
-            return;
-          }
-        }
-        settings.set('enabledVisualizers', enabled);
-        renderVisualizerPills();
+      if (!input) return;
+      let enabled = [...(settings.get('enabledVisualizers') || ['milkdrop'])];
+      const mode = input.dataset.vizMode;
+      if (input.checked) {
+        if (!enabled.includes(mode)) enabled.push(mode);
+      } else {
+        if (enabled.length > 1) enabled = enabled.filter(m => m !== mode);
+        else { input.checked = true; return; }
       }
+      settings.set('enabledVisualizers', enabled);
+      renderVisualizerPills();
     });
   }
 
-  // 5. Visualizer Mode Switcher
+  // 4. Visualizer Mode Switcher
   function setVisualizerMode(mode) {
     currentVisualizerMode = mode;
-    settings.set('activeVisualizer', mode);
+    if (mode !== 'neon-custom') settings.set('activeVisualizer', mode);
 
     if (modeSelector) {
       modeSelector.querySelectorAll('.mode-pill').forEach(pill => {
@@ -236,38 +314,57 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     }
 
-    if (mode === 'milkdrop') {
-      canvasButterchurn.style.display = 'block';
-      canvas2D.style.display = 'none';
-      if (artFocusView) artFocusView.classList.remove('active');
-      if (lyricsStageView) lyricsStageView.classList.remove('active');
-      presetHud.style.display = 'flex';
+    const isMilk = mode === 'milkdrop';
+    const isNeon = NEON_MODES.includes(mode);
+    const is2D = CANVAS_2D_MODES.includes(mode);
+
+    canvasButterchurn.style.display = isMilk ? 'block' : 'none';
+    if (canvasNeonGl) canvasNeonGl.style.display = isNeon ? 'block' : 'none';
+    canvas2D.style.display = is2D ? 'block' : 'none';
+    if (artFocusView) artFocusView.classList.toggle('active', mode === 'art');
+    if (lyricsStageView) lyricsStageView.classList.toggle('active', mode === 'lyrics');
+    if (presetHud) presetHud.style.display = isMilk ? 'flex' : 'none';
+
+    particleVortex.setActive(mode === 'particles');
+    neonShaders.setActive(isNeon);
+
+    if (isNeon) {
+      neonShaders.setMode(mode);
+      neonShaders.resize();
+    } else if (isMilk) {
       butterchurnManager.resize();
-    } else if (['spectrum', 'oscilloscope', 'grid', 'matrix', 'particles'].includes(mode)) {
-      canvasButterchurn.style.display = 'none';
-      canvas2D.style.display = 'block';
-      if (artFocusView) artFocusView.classList.remove('active');
-      if (lyricsStageView) lyricsStageView.classList.remove('active');
-      presetHud.style.display = 'none';
+    } else if (is2D) {
       if (mode === 'spectrum') spectrumAnalyzer.resize();
-      if (mode === 'oscilloscope') crtOscilloscope.resize();
-      if (mode === 'grid') synthwaveGrid.resize();
-      if (mode === 'matrix') matrixRain.resize();
-      if (mode === 'particles') particleVortex.resize();
+      else if (mode === 'oscilloscope') crtOscilloscope.resize();
+      else if (mode === 'grid') synthwaveGrid.resize();
+      else if (mode === 'matrix') matrixRain.resize();
+      else if (mode === 'particles') particleVortex.resize();
     } else if (mode === 'lyrics') {
-      canvasButterchurn.style.display = 'none';
-      canvas2D.style.display = 'none';
-      if (artFocusView) artFocusView.classList.remove('active');
-      if (lyricsStageView) lyricsStageView.classList.add('active');
-      presetHud.style.display = 'none';
       lyricsEngine.scrollToActiveLine(true);
-    } else if (mode === 'art') {
-      canvasButterchurn.style.display = 'none';
-      canvas2D.style.display = 'none';
-      if (artFocusView) artFocusView.classList.add('active');
-      if (lyricsStageView) lyricsStageView.classList.remove('active');
-      presetHud.style.display = 'none';
     }
+  }
+
+  // 5. Hardware Deck Skin Switcher (v3.0)
+  function applyDeckSkin(skin) {
+    currentDeckSkin = skin || 'obsidian';
+    appContainer.classList.remove('skin-obsidian', 'skin-winamp', 'skin-sonyes', 'skin-studio');
+    appContainer.classList.add(`skin-${currentDeckSkin}`);
+    if (deckSkinSelector) {
+      deckSkinSelector.querySelectorAll('.style-card').forEach(c => {
+        c.classList.toggle('active', c.dataset.skin === currentDeckSkin);
+      });
+    }
+  }
+
+  if (deckSkinSelector) {
+    deckSkinSelector.addEventListener('click', (e) => {
+      const card = e.target.closest('.style-card');
+      if (card && card.dataset.skin) {
+        applyDeckSkin(card.dataset.skin);
+        settings.set('deckSkin', card.dataset.skin);
+        showToast(`🎛️ Hardware Skin: ${card.querySelector('.style-card-title').textContent}`);
+      }
+    });
   }
 
   // 6. Layout Mode Controller (Dock / Split / Immersive / Ghost Mini-Bar)
@@ -278,14 +375,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     appContainer.classList.remove('layout-dock', 'layout-split', 'layout-immersive', 'layout-mini');
     appContainer.classList.add(`layout-${mode}`);
 
-    if (mode === 'mini') {
-      if (drawerSettings) drawerSettings.classList.remove('open');
-      if (drawerPreset) drawerPreset.classList.remove('open');
-      if (drawerVibeLog) drawerVibeLog.classList.remove('open');
-      if (lyricsEngine && lyricsEngine.sheetDrawer) lyricsEngine.sheetDrawer.classList.remove('open');
-      if (vibeLog && vibeLog.cardModal) vibeLog.cardModal.classList.remove('open');
-      if (modalThemeStudio) modalThemeStudio.classList.remove('open');
-    }
+    if (mode === 'mini') closeAllDrawers();
 
     if (window.winampNext && window.winampNext.window && window.winampNext.window.setPipMode) {
       await window.winampNext.window.setPipMode(mode === 'mini');
@@ -298,37 +388,31 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     applySplitRatios();
-    setTimeout(handleAllResizes, 60);
+    setTimeout(scheduleResize, 60);
   }
 
   function cycleLayoutMode() {
     const modes = ['dock', 'split', 'immersive', 'mini'];
-    const nextIdx = (modes.indexOf(currentLayoutMode) + 1) % modes.length;
-    setLayoutMode(modes[nextIdx]);
+    setLayoutMode(modes[(modes.indexOf(currentLayoutMode) + 1) % modes.length]);
   }
 
   if (btnLayoutMode) btnLayoutMode.addEventListener('click', () => cycleLayoutMode());
 
   const miniBarInfo = document.getElementById('mini-bar-info');
   if (miniBarInfo) {
-    miniBarInfo.title = 'Click to Expand Mini Pill to Full Dock [V]';
     miniBarInfo.addEventListener('click', () => {
-      if (currentLayoutMode === 'mini') {
-        setLayoutMode('dock');
-      }
+      if (currentLayoutMode === 'mini') setLayoutMode('dock');
     });
   }
 
   if (layoutModeSelector) {
     layoutModeSelector.addEventListener('click', (e) => {
       const card = e.target.closest('.style-card');
-      if (card && card.dataset.layout) {
-        setLayoutMode(card.dataset.layout);
-      }
+      if (card && card.dataset.layout) setLayoutMode(card.dataset.layout);
     });
   }
 
-  // 6b. Interactive Drag-to-Resize Layout Splitter
+  // Interactive Drag-to-Resize Layout Splitter (rAF-throttled)
   const layoutSplitter = document.getElementById('layout-splitter');
   const appContent = document.querySelector('.app-content');
   let isDraggingSplitter = false;
@@ -336,13 +420,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   function applySplitRatios() {
     const dockRatio = settings.get('dockSplitRatio') || 1.1;
     const splitRatio = settings.get('splitRatio') || 1.25;
-
     appContainer.style.setProperty('--dock-stage-ratio', dockRatio);
     appContainer.style.setProperty('--dock-deck-ratio', Math.max(0.3, 2.0 - dockRatio).toFixed(3));
     appContainer.style.setProperty('--split-stage-ratio', splitRatio);
     appContainer.style.setProperty('--split-deck-ratio', Math.max(0.3, 2.1 - splitRatio).toFixed(3));
-
-    handleAllResizes();
+    scheduleResize();
   }
 
   if (layoutSplitter) {
@@ -359,77 +441,387 @@ document.addEventListener('DOMContentLoaded', async () => {
       settings.set('dockSplitRatio', 1.1);
       settings.set('splitRatio', 1.25);
       applySplitRatios();
-      showToast('✓ Reset Layout Proportions to Default');
+      showToast('✓ Reset Layout Proportions');
     });
   }
 
   window.addEventListener('mousemove', (e) => {
     if (!isDraggingSplitter || !appContent) return;
-
     const rect = appContent.getBoundingClientRect();
-
     if (currentLayoutMode === 'dock') {
       const relY = Math.max(0.20, Math.min(0.85, (e.clientY - rect.top) / rect.height));
-      const stageRatio = relY * 2.0;
-      const deckRatio = (1.0 - relY) * 2.0;
-
-      appContainer.style.setProperty('--dock-stage-ratio', stageRatio.toFixed(3));
-      appContainer.style.setProperty('--dock-deck-ratio', deckRatio.toFixed(3));
-      handleAllResizes();
+      appContainer.style.setProperty('--dock-stage-ratio', (relY * 2.0).toFixed(3));
+      appContainer.style.setProperty('--dock-deck-ratio', ((1.0 - relY) * 2.0).toFixed(3));
+      scheduleResize();
     } else if (currentLayoutMode === 'split') {
       const relX = Math.max(0.25, Math.min(0.80, (e.clientX - rect.left) / rect.width));
-      const stageRatio = relX * 2.1;
-      const deckRatio = (1.0 - relX) * 2.1;
-
-      appContainer.style.setProperty('--split-stage-ratio', stageRatio.toFixed(3));
-      appContainer.style.setProperty('--split-deck-ratio', deckRatio.toFixed(3));
-      handleAllResizes();
+      appContainer.style.setProperty('--split-stage-ratio', (relX * 2.1).toFixed(3));
+      appContainer.style.setProperty('--split-deck-ratio', ((1.0 - relX) * 2.1).toFixed(3));
+      scheduleResize();
     }
   });
 
   window.addEventListener('mouseup', () => {
-    if (isDraggingSplitter) {
-      isDraggingSplitter = false;
-      if (layoutSplitter) layoutSplitter.classList.remove('dragging');
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-
-      if (currentLayoutMode === 'dock') {
-        const val = parseFloat(appContainer.style.getPropertyValue('--dock-stage-ratio')) || 1.1;
-        settings.set('dockSplitRatio', val);
-      } else if (currentLayoutMode === 'split') {
-        const val = parseFloat(appContainer.style.getPropertyValue('--split-stage-ratio')) || 1.25;
-        settings.set('splitRatio', val);
-      }
-      showToast('✓ Custom Layout Proportions Saved');
+    if (!isDraggingSplitter) return;
+    isDraggingSplitter = false;
+    if (layoutSplitter) layoutSplitter.classList.remove('dragging');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    if (currentLayoutMode === 'dock') {
+      settings.set('dockSplitRatio', parseFloat(appContainer.style.getPropertyValue('--dock-stage-ratio')) || 1.1);
+    } else if (currentLayoutMode === 'split') {
+      settings.set('splitRatio', parseFloat(appContainer.style.getPropertyValue('--split-stage-ratio')) || 1.25);
     }
+    showToast('✓ Layout Proportions Saved');
   });
 
-  // Mouse activity timer for Immersive mode auto-fade
   function markUserActive() {
     appContainer.classList.add('user-active');
     clearTimeout(userActiveTimeout);
-    userActiveTimeout = setTimeout(() => {
-      appContainer.classList.remove('user-active');
-    }, 3200);
+    userActiveTimeout = setTimeout(() => appContainer.classList.remove('user-active'), 3200);
+  }
+  window.addEventListener('mousemove', markUserActive, { passive: true });
+  window.addEventListener('mousedown', markUserActive, { passive: true });
+
+  // 7. Audiophile 10-Band EQ UI Controller (Feedback-Proof!)
+  const toggleEqEnabled = document.getElementById('toggle-eq-enabled');
+  const eqBandModeSwitch = document.getElementById('eq-band-mode-switch');
+  const eqPresetSelect = document.getElementById('eq-preset-select');
+  const btnEqSavePreset = document.getElementById('btn-eq-save-preset');
+  const btnEqReset = document.getElementById('btn-eq-reset');
+  const sliderEqPreamp = document.getElementById('slider-eq-preamp');
+  const eqPreampVal = document.getElementById('eq-preamp-val');
+  const eqSliders10 = document.getElementById('eq-sliders-10band');
+  const eqSliders3 = document.getElementById('eq-sliders-3band');
+  const eqDspStatusPill = document.getElementById('eq-dsp-status-pill');
+  const eqDspHint = document.getElementById('eq-dsp-hint');
+
+  function updateEqDspBadge(sourceType, isSpeakerDsp) {
+    if (!eqDspStatusPill) return;
+    if (isSpeakerDsp) {
+      eqDspStatusPill.textContent = 'SPEAKER DSP LIVE';
+      eqDspStatusPill.classList.add('speaker-live');
+      if (eqDspHint) {
+        eqDspHint.innerHTML = '<strong>Live Speaker EQ Active:</strong> Sculpting direct audio output with soft-clip protection (zero loopback echo).';
+      }
+    } else {
+      eqDspStatusPill.textContent = 'VISUALIZER SCULPT';
+      eqDspStatusPill.classList.remove('speaker-live');
+      if (eqDspHint) {
+        eqDspHint.innerHTML = '<strong>Loopback Safe Mode:</strong> Shapes FFT &amp; visualizer response with zero speaker echo. Open <strong>Deck [M]</strong> for live speaker EQ DSP!';
+      }
+    }
   }
 
-  window.addEventListener('mousemove', markUserActive);
-  window.addEventListener('mousedown', markUserActive);
+  function renderEqSliders() {
+    if (!eqSliders10) return;
+    eqSliders10.innerHTML = '';
+    equalizer.frequencies.forEach((freq, idx) => {
+      const col = document.createElement('div');
+      col.className = 'eq-band-col';
+      const val = equalizer.gains[idx] || 0;
+      col.innerHTML = `
+        <span class="eq-band-db" id="eq-db-${idx}">${val >= 0 ? '+' : ''}${val.toFixed(1)}</span>
+        <div class="eq-slider-track-wrap">
+          <input type="range" class="eq-vert-slider" data-band="${idx}" min="-12" max="12" step="0.5" value="${val}">
+        </div>
+        <span class="eq-band-freq">${equalizer.freqLabels[idx]}</span>
+      `;
+      const slider = col.querySelector('input');
+      slider.addEventListener('input', (e) => {
+        const db = parseFloat(e.target.value);
+        equalizer.setBandGain(idx, db);
+        const lbl = document.getElementById(`eq-db-${idx}`);
+        if (lbl) lbl.textContent = `${db >= 0 ? '+' : ''}${db.toFixed(1)}`;
+        syncEqPresetDropdown();
+      });
+      eqSliders10.appendChild(col);
+    });
+  }
 
-  // 7. Theme Studio Controller & Live In-App Preview
+  function syncEqPresetDropdown() {
+    if (!eqPresetSelect) return;
+    const names = Object.keys(equalizer.presets);
+    eqPresetSelect.innerHTML = names.map(n => `<option value="${n}">${n}</option>`).join('') +
+      (equalizer.currentPresetName === 'Custom' ? '<option value="Custom">Custom</option>' : '');
+    eqPresetSelect.value = equalizer.currentPresetName || 'Flat';
+  }
+
+  function syncEqUI() {
+    if (toggleEqEnabled) toggleEqEnabled.checked = equalizer.isEnabled;
+    if (btnEqualizer) btnEqualizer.classList.toggle('active', equalizer.isEnabled);
+    if (sliderEqPreamp) sliderEqPreamp.value = equalizer.preampGain;
+    if (eqPreampVal) eqPreampVal.textContent = `${equalizer.preampGain >= 0 ? '+' : ''}${equalizer.preampGain.toFixed(1)} dB`;
+
+    const is3 = equalizer.mode === '3band';
+    if (eqSliders10) eqSliders10.style.display = is3 ? 'none' : 'grid';
+    if (eqSliders3) eqSliders3.style.display = is3 ? 'flex' : 'none';
+    if (eqBandModeSwitch) {
+      eqBandModeSwitch.querySelectorAll('.eq-pill-btn').forEach(b => b.classList.toggle('active', b.dataset.eqMode === equalizer.mode));
+    }
+
+    equalizer.gains.forEach((db, idx) => {
+      const sl = eqSliders10 ? eqSliders10.querySelector(`input[data-band="${idx}"]`) : null;
+      const lbl = document.getElementById(`eq-db-${idx}`);
+      if (sl) sl.value = db;
+      if (lbl) lbl.textContent = `${db >= 0 ? '+' : ''}${db.toFixed(1)}`;
+    });
+
+    document.querySelectorAll('.eq-simple-slider').forEach(sl => {
+      const idx = parseInt(sl.dataset.simpleIdx, 10);
+      const db = equalizer.simpleGains[idx] || 0;
+      sl.value = db;
+      const lbl = document.getElementById(`eq-3b-val-${idx}`);
+      if (lbl) lbl.textContent = `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`;
+    });
+
+    syncEqPresetDropdown();
+  }
+
+  renderEqSliders();
+  syncEqUI();
+
+  function toggleEqDrawer() {
+    if (!drawerEq) return;
+    const willOpen = !drawerEq.classList.contains('open');
+    closeAllDrawers(drawerEq);
+    drawerEq.classList.toggle('open', willOpen);
+    if (willOpen) {
+      syncEqUI();
+      requestAnimationFrame(() => equalizer.resizeCanvas());
+    }
+  }
+
+  if (btnEqualizer) btnEqualizer.addEventListener('click', toggleEqDrawer);
+  const btnCloseEq = document.getElementById('btn-close-eq-drawer');
+  if (btnCloseEq) btnCloseEq.addEventListener('click', () => drawerEq.classList.remove('open'));
+
+  if (toggleEqEnabled) {
+    toggleEqEnabled.addEventListener('change', (e) => {
+      const on = equalizer.toggleEnabled(e.target.checked);
+      if (btnEqualizer) btnEqualizer.classList.toggle('active', on);
+      showToast(on ? '🎚️ 10-Band EQ Engaged' : '🎚️ EQ Bypassed (Bit-Perfect)');
+    });
+  }
+
+  if (eqBandModeSwitch) {
+    eqBandModeSwitch.addEventListener('click', (e) => {
+      const btn = e.target.closest('.eq-pill-btn');
+      if (btn && btn.dataset.eqMode) {
+        equalizer.setMode(btn.dataset.eqMode);
+        syncEqUI();
+      }
+    });
+  }
+
+  if (eqPresetSelect) {
+    eqPresetSelect.addEventListener('change', (e) => {
+      if (e.target.value !== 'Custom') {
+        equalizer.loadPreset(e.target.value);
+        if (!equalizer.isEnabled) equalizer.toggleEnabled(true);
+        syncEqUI();
+        showToast(`🎚️ EQ Preset: ${e.target.value}`);
+      }
+    });
+  }
+
+  if (btnEqSavePreset) {
+    btnEqSavePreset.addEventListener('click', () => {
+      const name = prompt('Name your custom EQ preset:', 'My NEON Curve');
+      if (name && equalizer.saveCustomPreset(name)) {
+        syncEqUI();
+        showToast(`✓ Saved EQ Preset: ${name.trim()}`);
+      }
+    });
+  }
+
+  if (btnEqReset) {
+    btnEqReset.addEventListener('click', () => {
+      equalizer.resetFlat();
+      syncEqUI();
+      showToast('✓ EQ Reset to Flat (0 dB)');
+    });
+  }
+
+  if (sliderEqPreamp) {
+    sliderEqPreamp.addEventListener('input', (e) => {
+      const db = parseFloat(e.target.value);
+      equalizer.setPreamp(db);
+      if (eqPreampVal) eqPreampVal.textContent = `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`;
+    });
+  }
+
+  document.querySelectorAll('.eq-simple-slider').forEach(sl => {
+    sl.addEventListener('input', (e) => {
+      const idx = parseInt(sl.dataset.simpleIdx, 10);
+      const db = parseFloat(e.target.value);
+      equalizer.setSimpleGain(idx, db);
+      const lbl = document.getElementById(`eq-3b-val-${idx}`);
+      if (lbl) lbl.textContent = `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`;
+      syncEqUI();
+    });
+  });
+
+  // 8. Built-In Lossless & SomaFM Radio Deck UI Controller (v3.0)
+  const btnPickAudioFiles = document.getElementById('btn-pick-audio-files');
+  const btnReturnLoopback = document.getElementById('btn-return-loopback');
+  const sliderPlayerVol = document.getElementById('slider-player-volume');
+  const playerVolLabel = document.getElementById('player-vol-label');
+  const radioStationsGrid = document.getElementById('radio-stations-grid');
+  const playerQueueList = document.getElementById('player-queue-list');
+  const playlistCountEl = document.getElementById('playlist-count');
+  const btnPlayerShuffle = document.getElementById('btn-player-shuffle');
+  const btnPlayerRepeat = document.getElementById('btn-player-repeat');
+  const btnPlayerClear = document.getElementById('btn-player-clear');
+
+  function renderRadioStations() {
+    if (!radioStationsGrid) return;
+    radioStationsGrid.innerHTML = '';
+    localPlayer.radioStations.forEach(st => {
+      const btn = document.createElement('button');
+      btn.className = 'radio-station-chip';
+      btn.innerHTML = `<strong>📻 ${st.title}</strong><span>${st.artist.replace('SomaFM ', '')}</span>`;
+      btn.addEventListener('click', async () => {
+        await localPlayer.playStation(st.id);
+        if (audioSourceSelect) audioSourceSelect.value = 'player';
+        deckHud.setSampleRate(audioEngine.sampleRate, 'player');
+        showToast(`📻 Streaming ${st.title} (Live Speaker EQ Ready!)`);
+      });
+      radioStationsGrid.appendChild(btn);
+    });
+  }
+
+  function renderPlaylistQueue() {
+    if (!playerQueueList) return;
+    if (playlistCountEl) playlistCountEl.textContent = localPlayer.playlist.length;
+    if (localPlayer.playlist.length === 0) {
+      playerQueueList.innerHTML = '<div class="vibe-empty-msg">Drop FLAC/WAV/MP3 files anywhere or click a SomaFM station above for direct live speaker EQ!</div>';
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    localPlayer.playlist.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.className = `queue-track-row${idx === localPlayer.currentIndex && localPlayer.isActive ? ' playing' : ''}`;
+      row.innerHTML = `
+        <div class="queue-track-meta">
+          <span class="queue-track-title">${item.isRadio ? '📻 ' : '🎵 '}${item.title}</span>
+          <span class="queue-track-sub">${item.artist}</span>
+        </div>
+        <button class="queue-remove-btn" title="Remove">✕</button>
+      `;
+      row.addEventListener('click', async (e) => {
+        if (e.target.closest('.queue-remove-btn')) {
+          localPlayer.removeItem(idx);
+          return;
+        }
+        await localPlayer.playIndex(idx);
+        if (audioSourceSelect) audioSourceSelect.value = 'player';
+        deckHud.setSampleRate(audioEngine.sampleRate, 'player');
+      });
+      frag.appendChild(row);
+    });
+    playerQueueList.innerHTML = '';
+    playerQueueList.appendChild(frag);
+  }
+
+  function toggleLocalPlayerDrawer() {
+    if (!drawerLocalPlayer) return;
+    const willOpen = !drawerLocalPlayer.classList.contains('open');
+    closeAllDrawers(drawerLocalPlayer);
+    drawerLocalPlayer.classList.toggle('open', willOpen);
+    if (willOpen) renderPlaylistQueue();
+  }
+
+  renderRadioStations();
+  localPlayer.onStateChange = () => renderPlaylistQueue();
+  localPlayer.onTrackUpdate = (track) => handleTrackUpdate(track);
+
+  if (btnLocalPlayer) btnLocalPlayer.addEventListener('click', toggleLocalPlayerDrawer);
+  const btnClosePlayer = document.getElementById('btn-close-player-drawer');
+  if (btnClosePlayer) btnClosePlayer.addEventListener('click', () => drawerLocalPlayer.classList.remove('open'));
+
+  if (btnPickAudioFiles) {
+    btnPickAudioFiles.addEventListener('click', async () => {
+      if (window.winampNext && window.winampNext.files) {
+        const picked = await window.winampNext.files.pickAudioFiles();
+        if (picked && picked.length > 0) {
+          const added = localPlayer.addLocalFiles(picked);
+          if (audioSourceSelect) audioSourceSelect.value = 'player';
+          deckHud.setSampleRate(audioEngine.sampleRate, 'player');
+          showToast(`💿 Added ${added} track${added > 1 ? 's' : ''} to Lossless Deck`);
+        }
+      }
+    });
+  }
+
+  if (btnReturnLoopback) {
+    btnReturnLoopback.addEventListener('click', async () => {
+      localPlayer.stopAndReturnToLoopback();
+      await audioEngine.setSource('loopback');
+      if (audioSourceSelect) audioSourceSelect.value = 'loopback';
+      deckHud.setSampleRate(audioEngine.sampleRate, 'loopback');
+      showToast('🔊 Returned to System Audio Loopback');
+    });
+  }
+
+  if (sliderPlayerVol) {
+    sliderPlayerVol.addEventListener('input', (e) => {
+      const pct = parseInt(e.target.value, 10);
+      audioEngine.setPlayerVolume(pct / 100);
+      settings.set('playerVolume', pct / 100);
+      if (playerVolLabel) playerVolLabel.textContent = `${pct}%`;
+    });
+  }
+
+  if (btnPlayerShuffle) {
+    btnPlayerShuffle.addEventListener('click', () => {
+      localPlayer.isShuffle = !localPlayer.isShuffle;
+      btnPlayerShuffle.classList.toggle('active', localPlayer.isShuffle);
+    });
+  }
+  if (btnPlayerRepeat) {
+    btnPlayerRepeat.addEventListener('click', () => {
+      localPlayer.isRepeat = !localPlayer.isRepeat;
+      btnPlayerRepeat.classList.toggle('active', localPlayer.isRepeat);
+    });
+  }
+  if (btnPlayerClear) {
+    btnPlayerClear.addEventListener('click', () => localPlayer.clearPlaylist());
+  }
+
+  // Route Deck transport & seek seamlessly between Local Player and SMTC/MPRIS!
+  deckHud.onTransportCommand = async (action) => {
+    if (!localPlayer.isActive) return false;
+    if (action === 'toggle') await localPlayer.togglePlayPause();
+    else if (action === 'next') await localPlayer.next();
+    else if (action === 'previous') await localPlayer.previous();
+    return true;
+  };
+
+  deckHud.onSeekCommand = (seconds) => {
+    if (localPlayer.isActive) {
+      localPlayer.seek(seconds);
+    } else if (window.winampNext && window.winampNext.smtc && window.winampNext.smtc.seek) {
+      window.winampNext.smtc.seek(seconds);
+    }
+    lyricsEngine.seekTo(seconds);
+  };
+
+  lyricsEngine.onSeekRequest = (seconds) => {
+    deckHud.onSeekCommand(seconds);
+    deckHud.setTimeline(seconds, deckHud.timelineDuration, deckHud.isPlaying);
+  };
+
+  // 9. Theme Studio Controller
   function updateStudioPreview(applyLive = true) {
     if (!themeStudioPreview) return;
     const p = inputThemePrimary.value;
     const s = inputThemeSecondary.value;
     const v = inputThemeVibrant.value;
-
     hexPrimary.textContent = p.toUpperCase();
     hexSecondary.textContent = s.toUpperCase();
     hexVibrant.textContent = v.toUpperCase();
-
     themeStudioPreview.style.background = `radial-gradient(circle at 30% 30%, ${p} 0%, ${s} 60%, #06060a 100%)`;
-
     if (applyLive) {
       ultraBlur.setCustomPalette(p, s, v);
       ultraBlur.setTheme('custom');
@@ -454,7 +846,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (btnOpenThemeStudio) {
     btnOpenThemeStudio.addEventListener('click', () => {
-      if (drawerSettings) drawerSettings.classList.remove('open');
+      closeAllDrawers(modalThemeStudio);
       if (modalThemeStudio) {
         modalThemeStudio.classList.add('open');
         updateStudioPreview(false);
@@ -465,8 +857,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (btnCloseThemeStudio) {
     btnCloseThemeStudio.addEventListener('click', () => {
       if (modalThemeStudio) modalThemeStudio.classList.remove('open');
-      const activeTheme = settings.get('theme') || 'auto';
-      ultraBlur.setTheme(activeTheme);
+      ultraBlur.setTheme(settings.get('theme') || 'auto');
     });
   }
 
@@ -475,50 +866,56 @@ document.addEventListener('DOMContentLoaded', async () => {
       const p = inputThemePrimary.value;
       const s = inputThemeSecondary.value;
       const v = inputThemeVibrant.value;
-
       settings.set('customPalette', { primary: p, secondary: s, vibrant: v });
       ultraBlur.setCustomPalette(p, s, v);
       ultraBlur.setTheme('custom');
       settings.set('theme', 'custom');
-
-      if (swatchCustomPreview) {
-        swatchCustomPreview.style.background = `linear-gradient(135deg, ${p}, ${s})`;
-      }
-      if (customThemeDesc) {
-        customThemeDesc.textContent = `${p.toUpperCase()} / ${s.toUpperCase()}`;
-      }
-
+      if (swatchCustomPreview) swatchCustomPreview.style.background = `linear-gradient(135deg, ${p}, ${s})`;
+      if (customThemeDesc) customThemeDesc.textContent = `${p.toUpperCase()} / ${s.toUpperCase()}`;
       if (themeSelector) {
         themeSelector.querySelectorAll('.style-card').forEach(c => c.classList.toggle('active', c.dataset.theme === 'custom'));
       }
-
       if (modalThemeStudio) modalThemeStudio.classList.remove('open');
       showToast('✨ Bespoke Custom Theme Applied!');
     });
   }
 
-  // 8. Apply Saved Preferences on Load
+  // 10. Apply All Saved Preferences on Startup
+  function syncSmartLightsSettings() {
+    const cfg = {
+      enabled: toggleLightsEnabled ? toggleLightsEnabled.checked : false,
+      protocol: selectLightsProtocol ? selectLightsProtocol.value : 'wled',
+      host: inputLightsHost ? inputLightsHost.value.trim() : '',
+      port: (selectLightsProtocol && selectLightsProtocol.value === 'govee') ? 4003 : 21324,
+      hueApiKey: inputLightsHueKey ? inputLightsHueKey.value.trim() : '',
+      brightness: 0.85,
+      bassReactivity: 0.55
+    };
+    if (hueExtraRow) hueExtraRow.style.display = cfg.protocol === 'hue' ? 'block' : 'none';
+    settings.set('smartLights', cfg);
+    ultraBlur.setLightsEnabled(cfg.enabled && !!cfg.host);
+    if (window.winampNext && window.winampNext.lights) {
+      window.winampNext.lights.setConfig(cfg);
+    }
+  }
+
   function applyAllSettings() {
     const savedTheme = settings.get('theme') || 'auto';
     const customPal = settings.get('customPalette') || { primary: '#ff2a6d', secondary: '#05d9e8', vibrant: '#ffaa00' };
 
-    if (swatchCustomPreview) {
-      swatchCustomPreview.style.background = `linear-gradient(135deg, ${customPal.primary}, ${customPal.secondary})`;
-    }
-    if (customThemeDesc && savedTheme === 'custom') {
-      customThemeDesc.textContent = `${customPal.primary.toUpperCase()} / ${customPal.secondary.toUpperCase()}`;
-    }
-
+    if (swatchCustomPreview) swatchCustomPreview.style.background = `linear-gradient(135deg, ${customPal.primary}, ${customPal.secondary})`;
+    if (customThemeDesc && savedTheme === 'custom') customThemeDesc.textContent = `${customPal.primary.toUpperCase()} / ${customPal.secondary.toUpperCase()}`;
     if (inputThemePrimary) inputThemePrimary.value = customPal.primary;
     if (inputThemeSecondary) inputThemeSecondary.value = customPal.secondary;
     if (inputThemeVibrant) inputThemeVibrant.value = customPal.vibrant || customPal.secondary;
 
     ultraBlur.setCustomPalette(customPal.primary, customPal.secondary, customPal.vibrant);
     ultraBlur.setTheme(savedTheme);
-
     if (themeSelector) {
       themeSelector.querySelectorAll('.style-card').forEach(c => c.classList.toggle('active', c.dataset.theme === savedTheme));
     }
+
+    applyDeckSkin(settings.get('deckSkin') || 'obsidian');
 
     const savedVu = settings.get('vuStyle');
     deckHud.setVUMeterStyle(savedVu);
@@ -540,10 +937,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       ultrablurValLabel.textContent = `${Math.round(savedIntensity * 100)}%`;
     }
 
-    const savedArtPulse = settings.get('artBassPulse') !== undefined ? settings.get('artBassPulse') : 1.0;
+    cachedArtPulse = settings.get('artBassPulse') !== undefined ? settings.get('artBassPulse') : 1.0;
     if (sliderArtPulse) {
-      sliderArtPulse.value = savedArtPulse;
-      artPulseValLabel.textContent = `${savedArtPulse.toFixed(1)}x (${savedArtPulse <= 0.2 ? 'Still' : savedArtPulse <= 1.2 ? 'Dynamic' : 'Bass Thump'})`;
+      sliderArtPulse.value = cachedArtPulse;
+      artPulseValLabel.textContent = `${cachedArtPulse.toFixed(1)}x (${cachedArtPulse <= 0.2 ? 'Still' : cachedArtPulse <= 1.2 ? 'Dynamic' : 'Bass Thump'})`;
     }
 
     const savedGain = settings.get('audioGain');
@@ -553,6 +950,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       gainValLabel.textContent = `${savedGain.toFixed(1)}x`;
     }
 
+    const savedVol = settings.get('playerVolume') !== undefined ? settings.get('playerVolume') : 0.85;
+    audioEngine.setPlayerVolume(savedVol);
+    if (sliderPlayerVol) sliderPlayerVol.value = Math.round(savedVol * 100);
+    if (playerVolLabel) playerVolLabel.textContent = `${Math.round(savedVol * 100)}%`;
+
     const savedBlend = settings.get('blendDuration');
     butterchurnManager.setBlendTime(savedBlend);
     if (sliderBlendTime) {
@@ -560,11 +962,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       blendValLabel.textContent = `${savedBlend.toFixed(1)}s`;
     }
 
-    const savedIdleFps = settings.get('idleFpsCap') || '60';
-    currentIdleFpsCap = savedIdleFps;
-    if (selectIdleFps) {
-      selectIdleFps.value = savedIdleFps;
-    }
+    cachedRenderScale = Number(settings.get('renderScale')) || 1.0;
+    butterchurnManager.setRenderScale(cachedRenderScale);
+    neonShaders.setRenderScale(cachedRenderScale);
+    if (selectRenderScale) selectRenderScale.value = String(cachedRenderScale);
+
+    currentIdleFpsCap = settings.get('idleFpsCap') || '60';
+    if (selectIdleFps) selectIdleFps.value = currentIdleFpsCap;
 
     const isSnap = settings.get('edgeSnapping');
     if (toggleEdgeSnapping) toggleEdgeSnapping.checked = isSnap;
@@ -572,50 +976,85 @@ document.addEventListener('DOMContentLoaded', async () => {
       window.winampNext.window.setSnapEnabled(isSnap);
     }
 
+    const gh = !!settings.get('globalHotkeys');
+    if (toggleGlobalHotkeys) toggleGlobalHotkeys.checked = gh;
+    if (window.winampNext && window.winampNext.hotkeys) {
+      window.winampNext.hotkeys.setEnabled(gh);
+    }
+
+    const prefApp = settings.get('preferredApp') || '';
+    if (inputPreferredApp) inputPreferredApp.value = prefApp;
+    if (window.winampNext && window.winampNext.smtc && window.winampNext.smtc.setPreferredApp) {
+      window.winampNext.smtc.setPreferredApp(prefApp);
+    }
+
     const pomoConfig = settings.get('pomodoro');
     pomodoro.init(pomoConfig);
     if (togglePomodoro) togglePomodoro.checked = pomodoro.isEnabled;
-    if (sliderPomoWork) {
-      sliderPomoWork.value = pomodoro.workMinutes;
-      pomoWorkLabel.textContent = `${pomodoro.workMinutes} min`;
-    }
-    if (sliderPomoBreak) {
-      sliderPomoBreak.value = pomodoro.breakMinutes;
-      pomoBreakLabel.textContent = `${pomodoro.breakMinutes} min`;
-    }
+    if (sliderPomoWork) { sliderPomoWork.value = pomodoro.workMinutes; pomoWorkLabel.textContent = `${pomodoro.workMinutes} min`; }
+    if (sliderPomoBreak) { sliderPomoBreak.value = pomodoro.breakMinutes; pomoBreakLabel.textContent = `${pomodoro.breakMinutes} min`; }
 
-    const bpmState = settings.get('bpmSync');
+    const bpmState = !!settings.get('bpmSync');
     bpmEngine.setEnabled(bpmState);
     if (toggleBpmSync) toggleBpmSync.checked = bpmState;
+
+    const autoVibeOn = !!settings.get('autoVibe');
+    autoVibe.setEnabled(autoVibeOn);
+    if (toggleAutoVibe) toggleAutoVibe.checked = autoVibeOn;
+    if (btnAutoVibe) btnAutoVibe.classList.toggle('active', autoVibeOn);
+
+    const bpmSmart = !!settings.get('bpmSmartCycle');
+    butterchurnManager.setBpmSmartCycle(bpmSmart);
+    if (toggleBpmSmartCycle) toggleBpmSmartCycle.checked = bpmSmart;
 
     const discordConfig = settings.get('discord');
     if (toggleDiscordRpc) toggleDiscordRpc.checked = discordConfig.isEnabled;
     if (toggleDiscordWhitelist) toggleDiscordWhitelist.checked = discordConfig.whitelistOnly;
     if (toggleDiscordGhost) toggleDiscordGhost.checked = discordConfig.isGhostMode;
-    if (window.winampNext && window.winampNext.discord) {
-      window.winampNext.discord.setSettings(discordConfig);
-    }
+    if (window.winampNext && window.winampNext.discord) window.winampNext.discord.setSettings(discordConfig);
+
+    const lightsCfg = settings.get('smartLights') || {};
+    if (toggleLightsEnabled) toggleLightsEnabled.checked = !!lightsCfg.enabled;
+    if (selectLightsProtocol) selectLightsProtocol.value = lightsCfg.protocol || 'wled';
+    if (inputLightsHost) inputLightsHost.value = lightsCfg.host || '';
+    if (inputLightsHueKey) inputLightsHueKey.value = lightsCfg.hueApiKey || '';
+    if (hueExtraRow) hueExtraRow.style.display = (lightsCfg.protocol === 'hue') ? 'block' : 'none';
+    ultraBlur.setLightsEnabled(!!lightsCfg.enabled && !!lightsCfg.host);
+    if (window.winampNext && window.winampNext.lights) window.winampNext.lights.setConfig(lightsCfg);
 
     syncVisualizerCheckboxes();
     renderVisualizerPills();
     setLayoutMode(currentLayoutMode);
   }
 
-  // 9. Initialize Audio Engine & Visualizer
+  // 11. Initialize Audio Engine, Bulletproof EQ Chain & Visualizers
   try {
     await audioEngine.init();
+    equalizer.attachToAudioEngine(audioEngine);
+    audioEngine.onSourceChange((src, isSpeakerDsp) => updateEqDspBadge(src, isSpeakerDsp));
+    updateEqDspBadge(audioEngine.currentSourceType, audioEngine.currentSourceType === 'player' || audioEngine.currentSourceType === 'synth');
     deckHud.setSampleRate(audioEngine.sampleRate, audioEngine.currentSourceType);
-    
+
     butterchurnManager.init(audioEngine);
 
-    // Restore permanently saved custom presets from local profile
+    // Restore custom .milk presets
     const savedCustomPresets = settings.get('customPresets') || {};
     Object.entries(savedCustomPresets).forEach(([presetName, presetObj]) => {
       butterchurnManager.presets[presetName] = presetObj;
+      butterchurnManager.customKeys.add(presetName);
       if (!butterchurnManager.presetKeys.includes(presetName)) {
         butterchurnManager.presetKeys.unshift(presetName);
       }
     });
+
+    // Restore last custom .glsl shader if present
+    const savedShaders = settings.get('customShaders') || {};
+    const shaderNames = Object.keys(savedShaders);
+    if (shaderNames.length > 0) {
+      try {
+        neonShaders.loadCustomShader(shaderNames[0], savedShaders[shaderNames[0]]);
+      } catch (e) {}
+    }
 
     butterchurnManager.onPresetChangeCallback = (name, isLocked, isFav) => {
       presetNameLabel.textContent = name;
@@ -632,17 +1071,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   applyAllSettings();
 
-  // 10. Drag-and-Drop Custom .milk / .json Preset File Loader (Auto-Saved to Profile)
-  window.addEventListener('dragenter', (e) => {
-    e.preventDefault();
-    if (dragDropOverlay) dragDropOverlay.classList.add('active');
-  });
-
-  window.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    if (dragDropOverlay) dragDropOverlay.classList.add('active');
-  });
-
+  // 12. Universal Drag-and-Drop (.milk / .json presets, .glsl / .frag shaders, AND .flac/.mp3/.wav audio!)
+  window.addEventListener('dragenter', (e) => { e.preventDefault(); if (dragDropOverlay) dragDropOverlay.classList.add('active'); });
+  window.addEventListener('dragover', (e) => { e.preventDefault(); if (dragDropOverlay) dragDropOverlay.classList.add('active'); });
   window.addEventListener('dragleave', (e) => {
     if (e.relatedTarget === null || e.clientX <= 0 || e.clientY <= 0) {
       if (dragDropOverlay) dragDropOverlay.classList.remove('active');
@@ -652,31 +1083,47 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('drop', (e) => {
     e.preventDefault();
     if (dragDropOverlay) dragDropOverlay.classList.remove('active');
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0) return;
 
-    const files = e.dataTransfer.files;
-    if (files && files.length > 0) {
-      const file = files[0];
-      const name = file.name;
-      const cleanName = name.replace(/\.(milk|json)$/i, '');
+    const audioExts = /\.(flac|wav|mp3|ogg|m4a|aac|opus|webm)$/i;
+    const audioFiles = files.filter(f => audioExts.test(f.name));
+    if (audioFiles.length > 0) {
+      const added = localPlayer.addLocalFiles(audioFiles);
+      if (audioSourceSelect) audioSourceSelect.value = 'player';
+      deckHud.setSampleRate(audioEngine.sampleRate, 'player');
+      showToast(`💿 Queued ${added} audio file${added > 1 ? 's' : ''} (Live Speaker EQ Ready!)`);
+      return;
+    }
 
-      const reader = new FileReader();
-      reader.onload = (event) => {
+    const file = files[0];
+    const name = file.name;
+    const reader = new FileReader();
+
+    if (/\.(glsl|frag|fs)$/i.test(name)) {
+      reader.onload = (ev) => {
         try {
-          const content = event.target.result;
-          let presetObj = null;
-
-          try {
-            presetObj = JSON.parse(content);
-          } catch (jsonErr) {
-            presetObj = content;
-          }
-
+          const cleanName = name.replace(/\.(glsl|frag|fs)$/i, '');
+          neonShaders.loadCustomShader(cleanName, ev.target.result);
+          settings.updateNested('customShaders', cleanName, ev.target.result);
+          setVisualizerMode('neon-custom');
+          showToast(`✨ Compiled & Loaded NEON GLSL Shader: ${cleanName}`);
+        } catch (err) {
+          showToast(`GLSL Error: ${err.message}`, 4500);
+        }
+      };
+      reader.readAsText(file);
+    } else {
+      const cleanName = name.replace(/\.(milk|json)$/i, '');
+      reader.onload = (ev) => {
+        try {
+          let presetObj;
+          try { presetObj = JSON.parse(ev.target.result); } catch { presetObj = ev.target.result; }
           if (presetObj) {
             butterchurnManager.loadCustomPreset(cleanName, presetObj);
-            // Save permanently in local profile settings
             settings.updateNested('customPresets', cleanName, presetObj);
             setVisualizerMode('milkdrop');
-            showToast(`✓ Saved to Profile & Loaded: ${cleanName}`);
+            showToast(`✓ Saved & Loaded Preset: ${cleanName}`);
             updateCounts();
           }
         } catch (err) {
@@ -687,49 +1134,65 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // 11. Connect Windows SMTC Listener & Subsystem Handlers
+  // 13. Connect Ultra-Lean Dirty-Checked SMTC / MPRIS Listener (Zero Redundant Polling!)
   function handleTrackUpdate(track) {
     if (!track) return;
+    // If Built-In Local Player is actively playing, ignore background external SMTC noise
+    if (localPlayer.isActive && !track.isLocalPlayer) return;
+
     deckHud.updateTrack(track);
     lyricsEngine.updateTrack(track);
     vibeLog.onTrackChange(track, bpmEngine.currentBPM || 120);
 
     if (miniTrackTitle) {
-      miniTrackTitle.textContent = `${track.title} • ${track.artist || 'VibeAmp'}`;
+      const nextText = `${track.title} • ${track.artist || 'VibeAmp'}`;
+      if (miniTrackTitle.textContent !== nextText) miniTrackTitle.textContent = nextText;
     }
   }
 
   if (window.winampNext && window.winampNext.smtc) {
-    window.winampNext.smtc.onTrackUpdate((track) => {
-      handleTrackUpdate(track);
-    });
+    window.winampNext.smtc.onTrackUpdate((track) => handleTrackUpdate(track));
+
+    if (window.winampNext.smtc.onTimelineUpdate) {
+      window.winampNext.smtc.onTimelineUpdate((timeline) => {
+        if (localPlayer.isActive) return;
+        deckHud.updateTimelineDelta(timeline);
+        lyricsEngine.setPlaybackState(timeline.status === 'Playing');
+        if (typeof timeline.position === 'number') {
+          lyricsEngine.syncTimelinePosition(timeline.position, timeline.duration);
+        }
+      });
+    }
 
     window.winampNext.smtc.onNoTrack(() => {
+      if (localPlayer.isActive) return;
       deckHud.setIdleState();
-      if (miniTrackTitle) {
-        miniTrackTitle.textContent = 'Waiting for audio playback...';
-      }
+      if (miniTrackTitle) miniTrackTitle.textContent = 'Waiting for audio playback...';
     });
 
     window.winampNext.smtc.getCurrentTrack().then((track) => {
       if (track) handleTrackUpdate(track);
     });
 
-    setInterval(async () => {
-      const track = await window.winampNext.smtc.getCurrentTrack();
-      if (track && (!deckHud.currentTrack || deckHud.currentTrack.title !== track.title || deckHud.currentTrack.status !== track.status)) {
-        handleTrackUpdate(track);
-      }
-    }, 1500);
-
     if (window.winampNext.tray) {
-      window.winampNext.tray.onNextPreset(() => {
-        butterchurnManager.nextPreset();
+      window.winampNext.tray.onNextPreset(() => butterchurnManager.nextPreset());
+    }
+
+    if (window.winampNext.hotkeys && window.winampNext.hotkeys.onTrigger) {
+      window.winampNext.hotkeys.onTrigger((action) => {
+        if (action === 'next-preset') butterchurnManager.nextPreset();
+        else if (action === 'toggle-mini') setLayoutMode(currentLayoutMode === 'mini' ? 'dock' : 'mini');
+        else if (action === 'toggle-favorite') {
+          const isFav = butterchurnManager.toggleFavorite();
+          if (btnFavPreset) btnFavPreset.classList.toggle('favorited', isFav);
+          updateCounts();
+        } else if (action === 'next-track') deckHud.dispatchTransport('next');
+        else if (action === 'prev-track') deckHud.dispatchTransport('previous');
       });
     }
   }
 
-  // 12. Preset Navigation, HUD & Favorites
+  // 14. Preset Navigation, Mood Collections & Fragment-Rendered Search
   function updateCounts() {
     if (totalPresetCount) totalPresetCount.textContent = butterchurnManager.presetKeys.length;
     if (favPresetCount) favPresetCount.textContent = butterchurnManager.getFavoritesCount();
@@ -742,17 +1205,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const locked = butterchurnManager.toggleLock();
     btnLockPreset.classList.toggle('locked', locked);
   });
-
   btnFavPreset.addEventListener('click', () => {
     const isFav = butterchurnManager.toggleFavorite();
     btnFavPreset.classList.toggle('favorited', isFav);
     updateCounts();
-    if (drawerPreset.classList.contains('open')) {
-      populatePresetList(presetSearchInput.value);
-    }
+    if (drawerPreset.classList.contains('open')) populatePresetList(presetSearchInput.value);
   });
 
-  // Auto-Cycle Preset Interval Engine (Off / 1m / 3m / 10m)
   const autoCycleIntervals = [0, 60, 180, 600];
   const autoCycleLabels = { 0: 'Off', 60: '1m', 180: '3m', 600: '10m' };
   let currentAutoCycle = settings.get('autoCycleInterval') || 0;
@@ -761,19 +1220,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     currentAutoCycle = val;
     butterchurnManager.setAutoCycleInterval(val);
     if (hudTimerBadge) hudTimerBadge.textContent = autoCycleLabels[val] || 'Off';
-    if (btnTimerPreset) {
-      btnTimerPreset.classList.toggle('active', val > 0);
-      btnTimerPreset.title = `Auto-Change Presets: ${autoCycleLabels[val]} (Click to set 1m / 3m / 10m / Off)`;
-    }
+    if (btnTimerPreset) btnTimerPreset.classList.toggle('active', val > 0);
   }
-
   updateAutoCycleUI(currentAutoCycle);
 
   if (btnTimerPreset) {
     btnTimerPreset.addEventListener('click', () => {
-      const curIdx = autoCycleIntervals.indexOf(currentAutoCycle);
-      const nextIdx = (curIdx + 1) % autoCycleIntervals.length;
-      const nextVal = autoCycleIntervals[nextIdx];
+      const nextVal = autoCycleIntervals[(autoCycleIntervals.indexOf(currentAutoCycle) + 1) % autoCycleIntervals.length];
       settings.set('autoCycleInterval', nextVal);
       updateAutoCycleUI(nextVal);
       showToast(`⏱️ Auto-Preset Cycle: ${autoCycleLabels[nextVal] === 'Off' ? 'Disabled' : autoCycleLabels[nextVal]}`);
@@ -781,9 +1234,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const presetBadge = document.querySelector('.preset-info-badge');
-  if (presetBadge) {
-    presetBadge.addEventListener('click', () => togglePresetDrawer());
-  }
+  if (presetBadge) presetBadge.addEventListener('click', () => togglePresetDrawer());
 
   function parseAuthor(presetName) {
     if (presetName.includes(' - ')) return presetName.split(' - ')[0].trim();
@@ -793,36 +1244,29 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function populatePresetList(filterText = '') {
     presetListContainer.innerHTML = '';
-    let keys = butterchurnManager.presetKeys;
-
-    if (currentPresetFilterTab === 'favorites') {
-      keys = keys.filter(k => butterchurnManager.isFavorite(k));
-    }
+    let keys = butterchurnManager.getKeysForMood(currentPresetFilterTab);
 
     if (filterText.trim()) {
-      keys = keys.filter(k => k.toLowerCase().includes(filterText.toLowerCase()));
+      const q = filterText.toLowerCase();
+      keys = keys.filter(k => k.toLowerCase().includes(q));
     }
 
     if (keys.length === 0) {
       const emptyMsg = document.createElement('div');
-      emptyMsg.style.padding = '24px 12px';
-      emptyMsg.style.textAlign = 'center';
-      emptyMsg.style.color = 'var(--text-muted)';
-      emptyMsg.style.fontSize = '12px';
+      emptyMsg.style.cssText = 'padding:24px 12px;text-align:center;color:var(--text-muted);font-size:12px;';
       emptyMsg.textContent = currentPresetFilterTab === 'favorites'
-        ? 'No favorited presets yet. Click ⭐ to add presets to your favorites!'
-        : 'No presets match your search query.';
+        ? 'No favorited presets yet. Click ⭐ to favorite!'
+        : (currentPresetFilterTab === 'custom' ? 'Drop a .milk or .json file to add custom presets!' : 'No presets match your search.');
       presetListContainer.appendChild(emptyMsg);
       return;
     }
 
+    const frag = document.createDocumentFragment();
+    const curName = butterchurnManager.getCurrentPresetName();
     keys.slice(0, 150).forEach(key => {
       const item = document.createElement('div');
-      const isSelected = key === butterchurnManager.getCurrentPresetName();
       const isFav = butterchurnManager.isFavorite(key);
-
-      item.className = 'preset-list-item' + (isSelected ? ' selected' : '');
-
+      item.className = 'preset-list-item' + (key === curName ? ' selected' : '');
       item.innerHTML = `
         <div class="preset-item-info">
           <span class="preset-item-name">${key}</span>
@@ -832,33 +1276,28 @@ document.addEventListener('DOMContentLoaded', async () => {
           <svg viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
         </button>
       `;
-
       item.addEventListener('click', (e) => {
         if (e.target.closest('.preset-fav-btn')) return;
         butterchurnManager.loadPresetByName(key);
         drawerPreset.classList.remove('open');
       });
-
-      const favBtn = item.querySelector('.preset-fav-btn');
-      favBtn.addEventListener('click', (e) => {
+      item.querySelector('.preset-fav-btn').addEventListener('click', (e) => {
         e.stopPropagation();
         const nextFav = butterchurnManager.toggleFavorite(key);
-        favBtn.classList.toggle('favorited', nextFav);
+        e.currentTarget.classList.toggle('favorited', nextFav);
         updateCounts();
-        if (currentPresetFilterTab === 'favorites' && !nextFav) {
-          populatePresetList(presetSearchInput.value);
-        }
+        if (currentPresetFilterTab === 'favorites' && !nextFav) populatePresetList(presetSearchInput.value);
       });
-
-      presetListContainer.appendChild(item);
+      frag.appendChild(item);
     });
+    presetListContainer.appendChild(frag);
   }
 
   function togglePresetDrawer() {
-    drawerPreset.classList.toggle('open');
-    if (drawerPreset.classList.contains('open')) {
-      drawerSettings.classList.remove('open');
-      if (drawerVibeLog) drawerVibeLog.classList.remove('open');
+    const willOpen = !drawerPreset.classList.contains('open');
+    closeAllDrawers(drawerPreset);
+    drawerPreset.classList.toggle('open', willOpen);
+    if (willOpen) {
       updateCounts();
       populatePresetList(presetSearchInput.value);
       presetSearchInput.focus();
@@ -872,25 +1311,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     const tabBtn = e.target.closest('.drawer-tab-btn');
     if (tabBtn && tabBtn.dataset.tab) {
       currentPresetFilterTab = tabBtn.dataset.tab;
-      presetTabs.querySelectorAll('.drawer-tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === currentPresetFilterTab);
-      });
-      butterchurnManager.setCycleMode(currentPresetFilterTab === 'favorites' ? 'favorites' : 'all');
+      presetTabs.querySelectorAll('.drawer-tab-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === currentPresetFilterTab));
+      butterchurnManager.setCycleMode(currentPresetFilterTab);
       populatePresetList(presetSearchInput.value);
     }
   });
 
-  presetSearchInput.addEventListener('input', (e) => populatePresetList(e.target.value));
-
-  // 13. Settings Drawer & Tabs
-  btnSettings.addEventListener('click', () => {
-    drawerSettings.classList.toggle('open');
-    if (drawerSettings.classList.contains('open')) {
-      drawerPreset.classList.remove('open');
-      if (drawerVibeLog) drawerVibeLog.classList.remove('open');
-    }
+  presetSearchInput.addEventListener('input', (e) => {
+    clearTimeout(presetSearchTimer);
+    presetSearchTimer = setTimeout(() => populatePresetList(e.target.value), 120);
   });
 
+  // 15. Settings Drawer & v3.0 Controls Wiring
+  btnSettings.addEventListener('click', () => {
+    const willOpen = !drawerSettings.classList.contains('open');
+    closeAllDrawers(drawerSettings);
+    drawerSettings.classList.toggle('open', willOpen);
+  });
   document.getElementById('btn-close-settings-drawer').addEventListener('click', () => drawerSettings.classList.remove('open'));
 
   if (settingsCategoryTabs) {
@@ -899,66 +1336,154 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (tabBtn && tabBtn.dataset.settingsTab) {
         const tabKey = tabBtn.dataset.settingsTab;
         settingsCategoryTabs.querySelectorAll('.drawer-tab-btn').forEach(b => b.classList.toggle('active', b === tabBtn));
-        document.querySelectorAll('.settings-tab-panel').forEach(panel => {
-          panel.classList.toggle('active', panel.id === `settings-panel-${tabKey}`);
-        });
+        document.querySelectorAll('.settings-tab-panel').forEach(panel => panel.classList.toggle('active', panel.id === `settings-panel-${tabKey}`));
       }
     });
   }
 
-  // Linux / Bazzite Platform Detection & Settings Tips
+  // Clickable Performance Telemetry HUD Toggle
+  if (fpsDisplay && perfHudPopover) {
+    fpsDisplay.addEventListener('click', () => perfHudPopover.classList.toggle('open'));
+  }
+
+  // Auto-Vibe Director header button & settings toggle
+  function setAutoVibeState(on) {
+    autoVibe.setEnabled(on);
+    settings.set('autoVibe', on);
+    if (toggleAutoVibe) toggleAutoVibe.checked = on;
+    if (btnAutoVibe) btnAutoVibe.classList.toggle('active', on);
+    showToast(on ? '✨ Auto-Vibe Director Active' : 'Auto-Vibe Director Paused');
+  }
+  if (btnAutoVibe) btnAutoVibe.addEventListener('click', () => setAutoVibeState(!autoVibe.isEnabled));
+  if (toggleAutoVibe) toggleAutoVibe.addEventListener('change', (e) => setAutoVibeState(e.target.checked));
+
+  if (toggleBpmSmartCycle) {
+    toggleBpmSmartCycle.addEventListener('change', (e) => {
+      butterchurnManager.setBpmSmartCycle(e.target.checked);
+      settings.set('bpmSmartCycle', e.target.checked);
+    });
+  }
+
+  if (toggleGlobalHotkeys) {
+    toggleGlobalHotkeys.addEventListener('change', async (e) => {
+      settings.set('globalHotkeys', e.target.checked);
+      if (window.winampNext && window.winampNext.hotkeys) {
+        await window.winampNext.hotkeys.setEnabled(e.target.checked);
+      }
+      showToast(e.target.checked ? '⌨️ Global Hotkeys Enabled' : 'Global Hotkeys Disabled');
+    });
+  }
+
+  if (selectRenderScale) {
+    selectRenderScale.addEventListener('change', (e) => {
+      cachedRenderScale = parseFloat(e.target.value) || 1.0;
+      settings.set('renderScale', cachedRenderScale);
+      butterchurnManager.setRenderScale(cachedRenderScale);
+      neonShaders.setRenderScale(cachedRenderScale);
+      showToast(`⚡ WebGL Render Scale: ${Math.round(cachedRenderScale * 100)}%`);
+    });
+  }
+
+  if (inputPreferredApp) {
+    let appFilterTimer = null;
+    inputPreferredApp.addEventListener('input', (e) => {
+      clearTimeout(appFilterTimer);
+      appFilterTimer = setTimeout(() => {
+        const val = e.target.value.trim();
+        settings.set('preferredApp', val);
+        if (window.winampNext && window.winampNext.smtc && window.winampNext.smtc.setPreferredApp) {
+          window.winampNext.smtc.setPreferredApp(val);
+        }
+        showToast(val ? `🎯 Media HUD Pinned to: ${val}` : '🎯 Media HUD: Auto (All Apps)');
+      }, 450);
+    });
+  }
+
+  // Smart Lighting LAN Bridge bindings
+  if (toggleLightsEnabled) toggleLightsEnabled.addEventListener('change', syncSmartLightsSettings);
+  if (selectLightsProtocol) selectLightsProtocol.addEventListener('change', syncSmartLightsSettings);
+  if (inputLightsHost) inputLightsHost.addEventListener('change', syncSmartLightsSettings);
+  if (inputLightsHueKey) inputLightsHueKey.addEventListener('change', syncSmartLightsSettings);
+  if (btnLightsTest) {
+    btnLightsTest.addEventListener('click', async () => {
+      syncSmartLightsSettings();
+      if (window.winampNext && window.winampNext.lights) {
+        await window.winampNext.lights.testPulse();
+        showToast('💡 Sent Test NEON Cyan Pulse over LAN!');
+      }
+    });
+  }
+
+  // Profile Export / Import Backup (v3.0)
+  if (btnExportProfile) {
+    btnExportProfile.addEventListener('click', async () => {
+      if (!window.winampNext || !window.winampNext.profile) return;
+      const bundle = {
+        version: '3.0.0',
+        exportedAt: new Date().toISOString(),
+        settings: settings.settings,
+        equalizer: equalizer.exportSettings(),
+        favorites: butterchurnManager.exportFavorites(),
+        vibeLog: vibeLog.exportData()
+      };
+      const res = await window.winampNext.profile.exportJson(JSON.stringify(bundle, null, 2));
+      if (res && res.ok) showToast('📦 Profile Backup Exported!');
+    });
+  }
+
+  if (btnImportProfile) {
+    btnImportProfile.addEventListener('click', async () => {
+      if (!window.winampNext || !window.winampNext.profile) return;
+      const res = await window.winampNext.profile.importJson();
+      if (res && res.ok && res.content) {
+        try {
+          const bundle = JSON.parse(res.content);
+          if (bundle.settings) settings.importAll(bundle.settings);
+          if (bundle.equalizer) equalizer.importSettings(bundle.equalizer);
+          if (bundle.favorites) butterchurnManager.importFavorites(bundle.favorites);
+          if (bundle.vibeLog) vibeLog.importData(bundle.vibeLog);
+          applyAllSettings();
+          syncEqUI();
+          updateCounts();
+          showToast('✓ Profile Backup Restored!');
+        } catch (err) {
+          showToast(`Import failed: ${err.message}`);
+        }
+      }
+    });
+  }
+
+  // Linux / Bazzite Detection
   async function initLinuxDetection() {
     let osInfo = null;
-    const isUrlPreview = window.location.search.includes('linux') || window.location.hash.includes('linux');
-
     if (window.winampNext && window.winampNext.system && window.winampNext.system.getOsInfo) {
-      try {
-        osInfo = await window.winampNext.system.getOsInfo();
-      } catch (e) {}
-    } else {
-      const ua = (navigator.userAgent || '').toLowerCase();
-      if (ua.includes('linux')) {
-        osInfo = { isLinux: true, isBazzite: ua.includes('bazzite'), distroName: 'Linux' };
-      }
+      try { osInfo = await window.winampNext.system.getOsInfo(); } catch (e) {}
     }
-
-    if (isUrlPreview && (!osInfo || !osInfo.isLinux)) {
-      osInfo = { isLinux: true, isBazzite: true, distroName: 'Bazzite Linux' };
-    }
-
     if (osInfo && osInfo.isLinux) {
       const tabBtnLinux = document.getElementById('tab-btn-linux');
       const bazziteTipCard = document.getElementById('bazzite-quick-tip');
       const bazziteDistroBadge = document.getElementById('bazzite-distro-badge');
-
       if (tabBtnLinux) {
         tabBtnLinux.style.display = 'inline-flex';
-        if (osInfo.isBazzite) {
-          tabBtnLinux.innerHTML = '🐧 Bazzite Tips';
-        } else {
-          tabBtnLinux.innerHTML = `🐧 ${osInfo.distroName || 'Linux'} Tips`;
-        }
+        tabBtnLinux.innerHTML = osInfo.isBazzite ? '🐧 Bazzite Tips' : `🐧 ${osInfo.distroName || 'Linux'} Tips`;
       }
-
       if (bazziteDistroBadge) {
         bazziteDistroBadge.textContent = osInfo.isBazzite
           ? 'Detected: Bazzite Linux (PipeWire + Wayland)'
           : `Detected: ${osInfo.distroName || 'Linux'} (PipeWire + MPRIS2)`;
       }
-
-      if (bazziteTipCard) {
-        bazziteTipCard.style.display = 'block';
-      }
+      if (bazziteTipCard) bazziteTipCard.style.display = 'block';
     }
   }
-
   initLinuxDetection();
 
   if (btnResetSettings) {
     btnResetSettings.addEventListener('click', () => {
       if (confirm('Reset all VibeAmp customization preferences to factory defaults?')) {
         settings.resetDefaults();
+        equalizer.resetFlat();
         applyAllSettings();
+        syncEqUI();
       }
     });
   }
@@ -978,7 +1503,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       settings.updateNested('pomodoro', 'isEnabled', e.target.checked);
     });
   }
-
   if (sliderPomoWork) {
     sliderPomoWork.addEventListener('input', (e) => {
       const val = parseInt(e.target.value, 10);
@@ -987,7 +1511,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       settings.updateNested('pomodoro', 'workMinutes', val);
     });
   }
-
   if (sliderPomoBreak) {
     sliderPomoBreak.addEventListener('input', (e) => {
       const val = parseInt(e.target.value, 10);
@@ -996,10 +1519,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       settings.updateNested('pomodoro', 'breakMinutes', val);
     });
   }
-
-  if (pomodoroHeaderBadge) {
-    pomodoroHeaderBadge.addEventListener('click', () => pomodoro.togglePlayPause());
-  }
+  if (pomodoroHeaderBadge) pomodoroHeaderBadge.addEventListener('click', () => pomodoro.togglePlayPause());
 
   if (toggleBpmSync) {
     toggleBpmSync.addEventListener('change', (e) => {
@@ -1015,11 +1535,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       isGhostMode: toggleDiscordGhost ? toggleDiscordGhost.checked : false
     };
     settings.set('discord', config);
-    if (window.winampNext && window.winampNext.discord) {
-      window.winampNext.discord.setSettings(config);
-    }
+    if (window.winampNext && window.winampNext.discord) window.winampNext.discord.setSettings(config);
   }
-
   if (toggleDiscordRpc) toggleDiscordRpc.addEventListener('change', syncDiscordSettings);
   if (toggleDiscordWhitelist) toggleDiscordWhitelist.addEventListener('change', syncDiscordSettings);
   if (toggleDiscordGhost) toggleDiscordGhost.addEventListener('change', syncDiscordSettings);
@@ -1028,10 +1545,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     vuStyleSelector.addEventListener('click', (e) => {
       const card = e.target.closest('.style-card');
       if (card && card.dataset.vuStyle) {
-        const style = card.dataset.vuStyle;
-        deckHud.setVUMeterStyle(style);
-        settings.set('vuStyle', style);
-        vuStyleSelector.querySelectorAll('.style-card').forEach(c => c.classList.toggle('active', c.dataset.vuStyle === style));
+        deckHud.setVUMeterStyle(card.dataset.vuStyle);
+        settings.set('vuStyle', card.dataset.vuStyle);
+        vuStyleSelector.querySelectorAll('.style-card').forEach(c => c.classList.toggle('active', c.dataset.vuStyle === card.dataset.vuStyle));
       }
     });
   }
@@ -1056,11 +1572,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const val = parseFloat(e.target.value);
     ultraBlur.setSpeed(val);
     settings.set('ambientSpeed', val);
-    let desc = 'Smooth';
-    if (val <= 0.1) desc = 'Zen Still';
-    else if (val <= 0.35) desc = 'Smooth';
-    else desc = 'Dynamic';
-    speedValLabel.textContent = `${val.toFixed(2)}x (${desc})`;
+    speedValLabel.textContent = `${val.toFixed(2)}x (${val <= 0.1 ? 'Zen Still' : val <= 0.35 ? 'Smooth' : 'Dynamic'})`;
   });
 
   sliderUltraBlur.addEventListener('input', (e) => {
@@ -1072,18 +1584,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (sliderArtPulse) {
     sliderArtPulse.addEventListener('input', (e) => {
-      const val = parseFloat(e.target.value);
-      settings.set('artBassPulse', val);
-      let desc = 'Dynamic';
-      if (val <= 0.2) desc = 'Still';
-      else if (val <= 1.2) desc = 'Dynamic';
-      else desc = 'Bass Thump';
-      artPulseValLabel.textContent = `${val.toFixed(1)}x (${desc})`;
+      cachedArtPulse = parseFloat(e.target.value);
+      settings.set('artBassPulse', cachedArtPulse);
+      artPulseValLabel.textContent = `${cachedArtPulse.toFixed(1)}x (${cachedArtPulse <= 0.2 ? 'Still' : cachedArtPulse <= 1.2 ? 'Dynamic' : 'Bass Thump'})`;
     });
   }
 
   audioSourceSelect.addEventListener('change', async (e) => {
     const src = e.target.value;
+    if (src !== 'player') localPlayer.stopAndReturnToLoopback();
     await audioEngine.setSource(src);
     settings.set('audioSource', src);
     deckHud.setSampleRate(audioEngine.sampleRate, src);
@@ -1112,12 +1621,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     blendValLabel.textContent = `${val.toFixed(1)}s`;
   });
 
-  // 14. Window Controls
+  // 16. Window Controls
   if (window.winampNext && window.winampNext.window) {
     btnMin.addEventListener('click', () => window.winampNext.window.minimize());
     btnMax.addEventListener('click', () => window.winampNext.window.maximize());
     btnClose.addEventListener('click', () => window.winampNext.window.close());
-
     btnPin.addEventListener('click', async () => {
       const isTop = await window.winampNext.window.getAlwaysOnTop();
       const newTop = await window.winampNext.window.setAlwaysOnTop(!isTop);
@@ -1125,112 +1633,120 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  // 15. Global Keyboard Shortcuts
+  // 17. Keyboard Shortcuts
   window.addEventListener('keydown', (e) => {
-    if (document.activeElement === presetSearchInput) return;
+    const activeTag = document.activeElement ? document.activeElement.tagName : '';
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
 
-    if (e.code === 'Space') {
-      e.preventDefault();
-      butterchurnManager.nextPreset();
-    } else if (e.code === 'Backspace') {
-      e.preventDefault();
-      butterchurnManager.prevPreset();
-    } else if (e.key === 'r' || e.key === 'R') {
-      butterchurnManager.randomPreset();
-    } else if (e.key === 'l' || e.key === 'L') {
-      lyricsEngine.toggleSheetDrawer();
-    } else if (e.key === 'g' || e.key === 'G') {
-      vibeLog.toggleDrawer();
-    } else if (e.key === 'f' || e.key === 'F') {
+    if (e.code === 'Space') { e.preventDefault(); butterchurnManager.nextPreset(); }
+    else if (e.code === 'Backspace') { e.preventDefault(); butterchurnManager.prevPreset(); }
+    else if (e.key === 'r' || e.key === 'R') butterchurnManager.randomPreset();
+    else if (e.key === 'e' || e.key === 'E') toggleEqDrawer();
+    else if (e.key === 'm' || e.key === 'M') toggleLocalPlayerDrawer();
+    else if (e.key === 'l' || e.key === 'L') lyricsEngine.toggleSheetDrawer();
+    else if (e.key === 'g' || e.key === 'G') { closeAllDrawers(drawerVibeLog); vibeLog.toggleDrawer(); }
+    else if (e.key === 'f' || e.key === 'F') {
       const isFav = butterchurnManager.toggleFavorite();
       btnFavPreset.classList.toggle('favorited', isFav);
       updateCounts();
-    } else if (e.key === 'v' || e.key === 'V') {
-      cycleLayoutMode();
-    } else if (e.key === 'p' || e.key === 'P') {
-      togglePresetDrawer();
-    } else if (['1','2','3','4','5','6','7','8'].includes(e.key)) {
+    }
+    else if (e.key === 'v' || e.key === 'V') cycleLayoutMode();
+    else if (e.key === 'p' || e.key === 'P') togglePresetDrawer();
+    else if (['1','2','3','4','5','6','7','8','9'].includes(e.key)) {
       const idx = parseInt(e.key, 10) - 1;
-      const enabled = settings.get('enabledVisualizers') || ['milkdrop', 'spectrum', 'oscilloscope'];
-      if (enabled[idx]) {
-        setVisualizerMode(enabled[idx]);
-      }
-    } else if (e.key === 'Escape') {
-      drawerPreset.classList.remove('open');
-      drawerSettings.classList.remove('open');
-      if (drawerVibeLog) drawerVibeLog.classList.remove('open');
-      if (lyricsEngine.sheetDrawer) lyricsEngine.sheetDrawer.classList.remove('open');
-      if (vibeLog.cardModal) vibeLog.cardModal.classList.remove('open');
-      if (modalThemeStudio) modalThemeStudio.classList.remove('open');
+      if (cachedEnabledVisualizers[idx]) setVisualizerMode(cachedEnabledVisualizers[idx]);
+    }
+    else if (e.key === 'Escape') {
+      closeAllDrawers();
+      if (perfHudPopover) perfHudPopover.classList.remove('open');
     }
   });
 
-  // 16. Main Dynamic High-Refresh Animation Loop (with Smart Low-Power Idle Capping)
+  // 18. Master Hyper-Optimized Animation Loop (0% GPU Pause When Minimized!)
   function animate(now) {
     requestAnimationFrame(animate);
 
-    const audioData = audioEngine.update();
+    // Always keep lightweight 1Hz audio analytics alive even when minimized,
+    // while completely skipping ALL WebGL / 2D Canvas / DOM rendering at 0% GPU!
+    if (!isWindowVisible) {
+      if (now - lastRenderTime >= 1000) {
+        lastRenderTime = now;
+        const bgAudio = audioEngine.update(now);
+        const bgHasAudio = bgAudio && !bgAudio.isSilent && (bgAudio.rms > 0.002 || (deckHud.currentTrack && deckHud.currentTrack.status === 'Playing'));
+        vibeLog.tickLiveAudio(bgHasAudio, bpmEngine.currentBPM, deckHud.currentTrack, now, currentVisualizerMode);
+      }
+      return;
+    }
+
+    const frameStart = performance.now();
+    const audioData = audioEngine.update(now);
     const hasAudio = audioData && !audioData.isSilent && (audioData.rms > 0.002 || (deckHud.currentTrack && deckHud.currentTrack.status === 'Playing'));
 
-    // Configurable idle FPS cap when waiting for audio to save CPU & battery
+    // Configurable idle FPS cap when waiting for audio
     if (!hasAudio) {
       let minInterval = 0;
-      if (currentIdleFpsCap === '30') minInterval = 32.5; // ~30 FPS
-      else if (currentIdleFpsCap === '60') minInterval = 15.5; // ~60 FPS
-      if (minInterval > 0 && (now - lastRenderTime < minInterval)) {
-        return;
-      }
+      if (currentIdleFpsCap === '30') minInterval = 32.5;
+      else if (currentIdleFpsCap === '60') minInterval = 15.5;
+      if (minInterval > 0 && (now - lastRenderTime < minInterval)) return;
     }
     lastRenderTime = now;
 
     bpmEngine.process(audioData);
+    butterchurnManager.setCurrentBpm(bpmEngine.currentBPM);
 
-    // Live continuous listening activity tracker (throttled to 1Hz)
-    vibeLog.tickLiveAudio(hasAudio, bpmEngine.currentBPM, deckHud.currentTrack, now);
+    // 1Hz listening activity tracker (with active visualizer attribution)
+    vibeLog.tickLiveAudio(hasAudio, bpmEngine.currentBPM, deckHud.currentTrack, now, currentVisualizerMode);
 
-    // Keep mini-pill marquee updated (dirty-checked)
-    if (miniTrackTitle) {
+    // Auto-Vibe Director (2Hz lightweight mood evaluation)
+    autoVibe.tick(audioData, bpmEngine.currentBPM, cachedEnabledVisualizers, currentVisualizerMode, now);
+
+    // Mini-pill marquee dirty-checked update
+    if (miniTrackTitle && currentLayoutMode === 'mini') {
       if (deckHud.currentTrack && deckHud.currentTrack.title && deckHud.currentTrack.title !== 'Waiting for audio playback...') {
         const fullTitle = `${deckHud.currentTrack.title} • ${deckHud.currentTrack.artist || 'VibeAmp'}`;
-        if (miniTrackTitle.textContent !== fullTitle) {
-          miniTrackTitle.textContent = fullTitle;
-        }
-      } else if (hasAudio) {
-        if (miniTrackTitle.textContent === 'Waiting for audio playback...') {
-          miniTrackTitle.textContent = 'Active Audio Stream • WASAPI 192kHz';
-        }
+        if (miniTrackTitle.textContent !== fullTitle) miniTrackTitle.textContent = fullTitle;
+      } else if (hasAudio && miniTrackTitle.textContent === 'Waiting for audio playback...') {
+        miniTrackTitle.textContent = 'Active Audio Stream • WASAPI 192kHz';
       } else if (!hasAudio && (!deckHud.currentTrack || deckHud.currentTrack.status !== 'Playing')) {
-        if (miniTrackTitle.textContent !== 'Waiting for audio playback...') {
-          miniTrackTitle.textContent = 'Waiting for audio playback...';
-        }
+        if (miniTrackTitle.textContent !== 'Waiting for audio playback...') miniTrackTitle.textContent = 'Waiting for audio playback...';
       }
     }
 
-    if (audioData && !audioData.isSilent) {
-      ultraBlur.updateSpectralMood(audioData);
-    }
+    if (audioData && !audioData.isSilent) ultraBlur.updateSpectralMood(audioData);
     ultraBlur.update(audioData ? audioData.bassEnergy : 0, now);
-    deckHud.updateVUMeter(audioData);
 
-    // Completely bypass visualizer rendering if in Ghost Mini-Bar (PIP) mode (stage is hidden)
     if (currentLayoutMode !== 'mini') {
-      // Dynamic Album Art Speaker Bass Pulse
+      deckHud.updateVUMeter(audioData);
+      deckHud.updateProgressUI(now);
+
+      // Synced Karaoke Lyrics (ONLY runs when lyrics stage or sheet is visible!)
+      if (lyricsEngine.isVisible()) {
+        const livePos = deckHud.timelineDuration > 0 ? deckHud.getCurrentPosition(now) : null;
+        lyricsEngine.tick(now, livePos);
+      }
+
+      // Live EQ Frequency Response Curve (ONLY draws when EQ drawer is open!)
+      if (drawerEq && drawerEq.classList.contains('open')) {
+        equalizer.renderCurve(audioData);
+      }
+
+      // Active Visualizer Stage Render
       if (currentVisualizerMode === 'art') {
-        const artCard = artFocusCard || document.querySelector('.art-focus-card');
-        if (artCard) {
-          const pulseSetting = settings.get('artBassPulse') !== undefined ? settings.get('artBassPulse') : 1.0;
+        if (artFocusCard) {
           const bass = audioData ? audioData.bassEnergy || 0 : 0;
-          const scale = 1.0 + (bass * 0.12 * pulseSetting);
-          const glowRadius = Math.round(20 + (bass * 55 * pulseSetting));
-          artCard.style.transform = `scale(${scale.toFixed(3)})`;
-          artCard.style.boxShadow = `0 16px 45px rgba(0, 0, 0, 0.65), 0 0 ${glowRadius}px var(--accent-glow)`;
+          const scale = 1.0 + (bass * 0.12 * cachedArtPulse);
+          const glowOpacity = Math.min(1.0, 0.28 + bass * 0.72 * cachedArtPulse);
+          artFocusCard.style.transform = `scale(${scale.toFixed(3)})`;
+          artFocusCard.style.setProperty('--art-pulse-glow', glowOpacity.toFixed(2));
         }
       } else if (currentVisualizerMode === 'milkdrop') {
         butterchurnManager.render();
+      } else if (NEON_MODES.includes(currentVisualizerMode)) {
+        neonShaders.render(audioData, ultraBlur.currentPalette, now);
       } else if (currentVisualizerMode === 'spectrum') {
-        spectrumAnalyzer.render(audioData, ultraBlur.currentPalette);
+        spectrumAnalyzer.render(audioData, ultraBlur.currentPalette, now);
       } else if (currentVisualizerMode === 'oscilloscope') {
-        crtOscilloscope.render(audioData, ultraBlur.currentPalette);
+        crtOscilloscope.render(audioData, ultraBlur.currentPalette, now);
       } else if (currentVisualizerMode === 'grid') {
         synthwaveGrid.render(audioData, ultraBlur.currentPalette, now);
       } else if (currentVisualizerMode === 'matrix') {
@@ -1240,10 +1756,24 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
+    const frameDur = performance.now() - frameStart;
+    smoothedFrameMs = smoothedFrameMs * 0.9 + frameDur * 0.1;
+
     fpsCounter++;
     if (now - lastFpsTime >= 1000) {
       const fps = Math.round((fpsCounter * 1000) / (now - lastFpsTime));
-      fpsDisplay.textContent = `${fps} FPS`;
+      if (fpsDisplay) fpsDisplay.textContent = `${fps} FPS`;
+
+      if (perfHudPopover && perfHudPopover.classList.contains('open')) {
+        if (perfEngineEl) perfEngineEl.textContent = currentVisualizerMode.toUpperCase();
+        if (perfFrameTimeEl) perfFrameTimeEl.textContent = `${smoothedFrameMs.toFixed(2)} ms`;
+        if (perfScaleEl) perfScaleEl.textContent = `${Math.round(cachedRenderScale * 100)}%`;
+        if (perfBandsEl && audioData) {
+          perfBandsEl.textContent = `${Math.round(audioData.bassEnergy * 100)}% / ${Math.round(audioData.midEnergy * 100)}% / ${Math.round(audioData.trebleEnergy * 100)}%`;
+        }
+        if (perfStatusEl) perfStatusEl.textContent = hasAudio ? (autoVibe.isEnabled ? autoVibe.getMoodLabel() : 'Active Audio') : `Idle (${currentIdleFpsCap} cap)`;
+      }
+
       fpsCounter = 0;
       lastFpsTime = now;
     }

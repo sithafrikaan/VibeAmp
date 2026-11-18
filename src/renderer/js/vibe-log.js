@@ -36,6 +36,8 @@ class VibeLogEngine {
 
     this.topTracksContainer = document.getElementById('vibe-top-tracks-list');
     this.topArtistsContainer = document.getElementById('vibe-top-artists-list');
+    this.heatmapContainer = document.getElementById('vibe-heatmap-grid');
+    this.topVizContainer = document.getElementById('vibe-top-viz-list');
 
     this.btnGenCard = document.getElementById('btn-gen-summary-card');
     this.cardModal = document.getElementById('modal-vibe-card');
@@ -44,6 +46,7 @@ class VibeLogEngine {
     this.cardThemeSelect = document.getElementById('card-theme-selector');
     this.btnCopyCard = document.getElementById('btn-copy-card');
     this.btnSaveCard = document.getElementById('btn-save-card');
+    this.btnSaveVideoCard = document.getElementById('btn-save-video-card');
 
     this.currentPeriod = 'session'; // 'session' | 'today' | 'week' | 'all'
     this.selectedCardTheme = 'obsidian'; // 'obsidian' | 'cyberpunk' | 'vinyl'
@@ -60,15 +63,36 @@ class VibeLogEngine {
         return {
           history: Array.isArray(parsed.history) ? parsed.history : [],
           totalSessionSeconds: parsed.totalSessionSeconds || 0,
-          pomodoroFocusMinutes: parsed.pomodoroFocusMinutes || 0
+          pomodoroFocusMinutes: parsed.pomodoroFocusMinutes || 0,
+          dailySeconds: (parsed.dailySeconds && typeof parsed.dailySeconds === 'object') ? parsed.dailySeconds : {},
+          visualizerSeconds: (parsed.visualizerSeconds && typeof parsed.visualizerSeconds === 'object') ? parsed.visualizerSeconds : {}
         };
       }
     } catch (e) {}
     return {
       history: [],
       totalSessionSeconds: 0,
-      pomodoroFocusMinutes: 0
+      pomodoroFocusMinutes: 0,
+      dailySeconds: {},
+      visualizerSeconds: {}
     };
+  }
+
+  exportData() {
+    return JSON.parse(JSON.stringify(this.data));
+  }
+
+  importData(imported) {
+    if (!imported || typeof imported !== 'object') return;
+    this.data = {
+      history: Array.isArray(imported.history) ? imported.history : [],
+      totalSessionSeconds: imported.totalSessionSeconds || 0,
+      pomodoroFocusMinutes: imported.pomodoroFocusMinutes || 0,
+      dailySeconds: imported.dailySeconds || {},
+      visualizerSeconds: imported.visualizerSeconds || {}
+    };
+    this.saveData();
+    this.refreshUI();
   }
 
   saveData() {
@@ -127,6 +151,9 @@ class VibeLogEngine {
     if (this.btnSaveCard) {
       this.btnSaveCard.addEventListener('click', () => this.saveCardToFile());
     }
+    if (this.btnSaveVideoCard) {
+      this.btnSaveVideoCard.addEventListener('click', () => this.exportAnimatedVideoCard());
+    }
   }
 
   toggleDrawer() {
@@ -141,7 +168,7 @@ class VibeLogEngine {
    * Continuous Live Audio Activity Ticker
    * Throttled to 1Hz to eliminate main-thread and array-scanning overhead.
    */
-  tickLiveAudio(isPlaying, currentBpm, activeTrack, now = performance.now()) {
+  tickLiveAudio(isPlaying, currentBpm, activeTrack, now = performance.now(), activeVisualizer = 'milkdrop') {
     if (!this.lastTickTime) this.lastTickTime = now;
     const elapsedSecs = (now - this.lastTickTime) / 1000;
     if (elapsedSecs < 1.0 && isPlaying) return; // Process at 1Hz instead of 144Hz!
@@ -150,6 +177,16 @@ class VibeLogEngine {
     if (!isPlaying) return;
 
     this.liveSessionSeconds += elapsedSecs;
+
+    // Track 14-day listening heatmap & top paired visualizers (v3.0 Audio DNA 2.0)
+    const todayKey = new Date().toISOString().slice(0, 10);
+    if (!this.data.dailySeconds) this.data.dailySeconds = {};
+    this.data.dailySeconds[todayKey] = (this.data.dailySeconds[todayKey] || 0) + elapsedSecs;
+
+    if (activeVisualizer) {
+      if (!this.data.visualizerSeconds) this.data.visualizerSeconds = {};
+      this.data.visualizerSeconds[activeVisualizer] = (this.data.visualizerSeconds[activeVisualizer] || 0) + elapsedSecs;
+    }
 
     if (currentBpm > 40 && currentBpm < 240) {
       this.bpmSamples.push(currentBpm);
@@ -334,6 +371,33 @@ class VibeLogEngine {
             `;
           }).join('')
         : '<div class="vibe-empty-msg">Waiting for audio playback stream...</div>';
+    }
+
+    // 14-Day Listening Activity Heatmap (v3.0)
+    if (this.heatmapContainer) {
+      const daily = this.data.dailySeconds || {};
+      const days = [];
+      let maxSec = 60;
+      for (let d = 13; d >= 0; d--) {
+        const dt = new Date(Date.now() - d * 86400000);
+        const key = dt.toISOString().slice(0, 10);
+        const sec = daily[key] || 0;
+        if (sec > maxSec) maxSec = sec;
+        days.push({ key, label: dt.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2), sec });
+      }
+      this.heatmapContainer.innerHTML = days.map(day => {
+        const level = day.sec <= 0 ? 0 : Math.min(4, Math.ceil((day.sec / maxSec) * 4));
+        return `<div class="heatmap-cell level-${level}" title="${day.key}: ${VibeLogEngine.formatDuration(day.sec)}"><span>${day.label}</span></div>`;
+      }).join('');
+    }
+
+    // Top Visualizers Paired (v3.0)
+    if (this.topVizContainer) {
+      const vizMap = this.data.visualizerSeconds || {};
+      const sortedViz = Object.entries(vizMap).sort((a, b) => b[1] - a[1]).slice(0, 4);
+      this.topVizContainer.innerHTML = sortedViz.length > 0
+        ? sortedViz.map(([v, sec]) => `<span class="viz-stat-chip">${v.toUpperCase()} • ${VibeLogEngine.formatDuration(sec)}</span>`).join('')
+        : '<span class="vibe-empty-msg">Play audio to record visualizer pairings</span>';
     }
   }
 
@@ -655,6 +719,93 @@ class VibeLogEngine {
     link.download = `VibeAmp_${this.currentPeriod}_${Date.now()}.png`;
     link.href = this.cardPreviewCanvas.toDataURL('image/png');
     link.click();
+  }
+
+  async exportAnimatedVideoCard() {
+    if (!this.cardPreviewCanvas || typeof MediaRecorder === 'undefined') {
+      alert('Animated WebM export is unavailable in this environment.');
+      return;
+    }
+
+    const btn = this.btnSaveVideoCard;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Recording 5s Loop...';
+    }
+
+    try {
+      // Snapshot static poster first
+      await this.renderSummaryCard();
+      const baseSnap = document.createElement('canvas');
+      baseSnap.width = 1200;
+      baseSnap.height = 1200;
+      baseSnap.getContext('2d').drawImage(this.cardPreviewCanvas, 0, 0);
+
+      const canvas = this.cardPreviewCanvas;
+      const ctx = canvas.getContext('2d');
+      const stream = canvas.captureStream(30);
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4500000 });
+      const chunks = [];
+
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `VibeAmp_v3_Animated_${this.currentPeriod}_${Date.now()}.webm`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        // Restore clean static poster
+        ctx.drawImage(baseSnap, 0, 0);
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '🎬 Export 5s Video';
+        }
+      };
+
+      recorder.start();
+      const start = performance.now();
+      const durationMs = 5000;
+
+      const animatePoster = (now) => {
+        const elapsed = now - start;
+        const t = elapsed * 0.001;
+        ctx.drawImage(baseSnap, 0, 0);
+
+        // Animated neon kinetic equalizer wave along bottom edge + subtle breathing aura
+        const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+        const aura = ctx.createRadialGradient(600, 320, 40, 600, 320, 520);
+        aura.addColorStop(0, `rgba(5, 217, 232, ${(0.06 + pulse * 0.09).toFixed(3)})`);
+        aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = aura;
+        ctx.fillRect(0, 0, 1200, 1200);
+
+        const bars = 42;
+        const barW = 1040 / bars;
+        for (let i = 0; i < bars; i++) {
+          const wave = Math.abs(Math.sin(t * 4.5 + i * 0.35) * Math.cos(t * 2.2 - i * 0.18));
+          const bh = 8 + wave * 38;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(5, 217, 232, 0.72)' : 'rgba(255, 42, 109, 0.72)';
+          ctx.fillRect(80 + i * barW, 1182 - bh, barW - 6, bh);
+        }
+
+        if (elapsed < durationMs) {
+          requestAnimationFrame(animatePoster);
+        } else {
+          recorder.stop();
+        }
+      };
+
+      requestAnimationFrame(animatePoster);
+    } catch (e) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '🎬 Export 5s Video';
+      }
+      alert('Animated video export error: ' + e.message);
+    }
   }
 }
 
