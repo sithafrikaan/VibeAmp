@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VibeAmp • Modern Visualizer Dock & Media HUD</title>
+  <link rel="stylesheet" href="styles/app.css">
+  
+  <!-- Butterchurn WebGL Engine & Presets -->
+  <script src="../../node_modules/butterchurn/lib/butterchurn.min.js"></script>
+  <script src="../../node_modules/butterchurn-presets/lib/butterchurnPresets.min.js"></script>
+  <script src="../../node_modules/butterchurn-presets/lib/butterchurnPresetsExtra.min.js"></script>
+  <script src="../../node_modules/butterchurn/lib/butterchurnExtraImages.min.js"></script>
+</head>
+<body>
+  <div id="app-container" class="layout-dock">
+    <!-- UltraBlur Dynamic Ambient Layer -->
+    <canvas id="ultrablur-canvas"></canvas>
+    <div class="ultrablur-overlay"></div>
+
+    <!-- Main Content -->
+    <div class="app-content">
+      <!-- Top Dock Header & Window Controls -->
+      <header class="dock-header">
+        <div class="dock-header-left">
+          <div class="brand-badge">
+            <img src="assets/icon.png" alt="VibeAmp" class="brand-icon-img" width="18" height="18" style="border-radius: 4px; object-fit: cover;">
+            <span>VIBEAMP</span>
+          </div>
+
+          <!-- Dynamic Visualizer Mode Pills -->
+          <nav class="mode-pill-group" id="mode-selector">
+            <!-- Dynamically rendered based on user-enabled visualizers -->
+          </nav>
+
+          <!-- Pomodoro Header Pill Badge -->
+          <div class="pomodoro-header-badge" id="pomodoro-header-badge" title="Pomodoro Focus Timer (Click to Play/Pause)">
+            <span class="pomodoro-dot"></span>
+            <span id="pomodoro-state-display">FOCUS</span>
+            <span id="pomodoro-time-display">25:00</span>
+          </div>
+
+          <!-- BPM Counter Header Badge -->
+          <div class="bpm-counter-badge" id="bpm-counter-badge" title="Live BPM Beat-Tracking Engine">
+            <span class="bpm-metronome-dot"></span> 120 BPM
+          </div>
+
+          <!-- Ghost Mini-Bar Info -->
+          <div class="mini-bar-track-info" id="mini-bar-info" title="Click to Expand Mini Pill to Full Dock [V]">
+            <span class="status-dot"></span>
+            <span class="mini-track-title" id="mini-track-title">Waiting for audio playback...</span>
+          </div>
+        </div>
+
+        <div class="dock-header-right">
+          <!-- Vibe Log & Audio DNA Button -->
+          <button class="icon-btn" id="btn-vibe-log" title="Vibe Log & Audio DNA [G]">
+            <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4 6h2v4h-2z"/></svg>
+          </button>
+
+          <!-- Layout Switcher Button -->
+          <button class="icon-btn" id="btn-layout-mode" title="Switch View Layout (Dock / Split / Immersive / Mini) [V]">
+            <svg viewBox="0 0 24 24"><path d="M4 4h7v7H4V4zm9 0h7v7h-7V4zm-9 9h7v7H4v-7zm9 0h7v7h-7v-7z"/></svg>
+          </button>
+
+          <!-- Settings Drawer -->
+          <button class="icon-btn" id="btn-settings" title="Player, Theme & Privacy Settings">
+            <svg viewBox="0 0 24 24">
+              <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+            </svg>
+          </button>
+
+          <!-- Pin Always-On-Top -->
+          <button class="icon-btn active" id="btn-pin" title="Always on Top (Toggle)">
+            <svg viewBox="0 0 24 24">
+              <path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/>
+            </svg>
+          </button>
+
+          <!-- Minimize -->
+          <button class="icon-btn" id="btn-minimize" title="Minimize">
+            <svg viewBox="0 0 24 24"><path d="M19 13H5v-2h14v2z"/></svg>
+          </button>
+
+          <!-- Maximize / Restore -->
+          <button class="icon-btn" id="btn-maximize" title="Maximize">
+            <svg viewBox="0 0 24 24"><path d="M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H5V8h14v10z"/></svg>
+          </button>
+
+          <!-- Close -->
+          <button class="icon-btn btn-close" id="btn-close" title="Close">
+            <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Top Half: Visualizer Stage -->
+      <section class="visualizer-stage" id="visualizer-stage">
+        <!-- Drag and Drop Overlay for Custom .milk Presets -->
+        <div class="drag-drop-overlay" id="drag-drop-overlay">
+          <div class="drag-drop-box">
+            <svg viewBox="0 0 24 24" width="40" height="40" fill="currentColor">
+              <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/>
+            </svg>
+            <span>Drop custom .milk preset to load</span>
+          </div>
+        </div>
+
+        <!-- Butterchurn WebGL Canvas -->
+        <canvas class="visualizer-canvas" id="canvas-butterchurn"></canvas>
+
+        <!-- 2D Canvas for Spectrum, Oscilloscope, Synthwave Grid, Matrix Rain & Particle Vortex -->
+        <canvas class="visualizer-canvas" id="canvas-2d"></canvas>
+
+        <!-- Dedicated Kinetic Synced Lyrics Stage View -->
+        <div class="lyrics-stage-view" id="lyrics-stage-view">
+          <div class="lyrics-stage-container" id="lyrics-stage-list"></div>
+        </div>
+
+        <!-- Art Focus View -->
+        <div class="art-focus-container" id="art-focus-view">
+          <div class="art-focus-card">
+            <img class="art-focus-image" id="art-focus-img" src="" alt="Album Artwork" style="display: none;">
+            
+            <!-- Pure Offline Zero-Network Generative Vinyl Disc Fallback -->
+            <div class="vinyl-fallback-card" id="art-focus-vinyl">
+              <div class="vinyl-grooves"></div>
+              <div class="vinyl-center-badge">
+                <div class="vinyl-center-hole"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Ambient Break Overlay (Pomodoro) -->
+        <div class="pomodoro-break-overlay" id="pomodoro-break-overlay">
+          <div class="break-title">Zen Break Time</div>
+          <div class="break-subtitle">Stand up, stretch & take a deep breath</div>
+        </div>
+
+        <!-- MilkDrop Preset HUD Overlay -->
+        <div class="preset-hud" id="preset-hud">
+          <div class="preset-info-badge">
+            <span class="preset-name" id="preset-name-label">Loading MilkDrop Presets...</span>
+          </div>
+
+          <div class="preset-controls">
+            <!-- Favorite Star Toggle -->
+            <button class="hud-btn" id="hud-fav-preset" title="Add / Remove from Favorites [F]">
+              <svg viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+            </button>
+            <button class="hud-btn" id="hud-prev-preset" title="Previous Preset (Backspace)">
+              <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+            </button>
+            <button class="hud-btn" id="hud-next-preset" title="Next Preset (Spacebar)">
+              <svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+            </button>
+            <button class="hud-btn" id="hud-rand-preset" title="Random Preset [R]">
+              <svg viewBox="0 0 24 24"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+            </button>
+            
+            <!-- Auto-Cycle Timer Button -->
+            <button class="hud-btn hud-timer-btn" id="hud-timer-preset" title="Auto-Change Presets (Click to set 1m / 3m / 10m / Off)">
+              <svg viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z"/></svg>
+              <span class="hud-timer-badge" id="hud-timer-badge">Off</span>
+            </button>
+
+            <button class="hud-btn" id="hud-lock-preset" title="Lock Current Preset [L]">
+              <svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+            </button>
+            <button class="hud-btn" id="hud-search-preset" title="Preset Browser [P]">
+              <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive Layout Resizer Splitter -->
+      <div class="layout-splitter" id="layout-splitter" title="Drag to Resize Stage / Deck Ratio (Double-Click to Reset)">
+        <div class="splitter-grip"></div>
+      </div>
+
+      <!-- Bottom Half: The Deck & HUD -->
+      <section class="deck-section" id="deck-section">
+        <!-- Live SMTC Track Metadata -->
+        <div class="track-card">
+          <div class="album-art-wrap" id="album-art-container">
+            <img class="album-art-img" id="album-art-thumb" src="" alt="" style="display: none;">
+            <div class="album-art-fallback" id="album-art-placeholder">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="track-details">
+            <div class="track-title-container">
+              <span class="track-title" id="track-title">Waiting for audio playback...</span>
+            </div>
+            <div class="track-artist" id="track-artist">Play music in Spotify, YouTube, or VLC</div>
+            <div class="track-album" id="track-album">WASAPI System Loopback Active</div>
+
+            <div class="stream-badge-row">
+              <span class="stream-badge">
+                <span class="status-dot" id="audio-status-dot"></span>
+                <span id="stream-sample-rate">48 kHz • 24-bit • WASAPI</span>
+              </span>
+              <span class="source-app-badge" id="source-app-name">WASAPI LOOPBACK</span>
+            </div>
+          </div>
+
+          <!-- Quick Deck Action: Synced Lyrics Sheet Toggle -->
+          <button class="deck-action-btn" id="btn-deck-lyrics" title="Live Synced Lyrics [L]">
+            <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+          </button>
+        </div>
+
+        <!-- SMTC Windows Media Transport Controls -->
+        <div class="transport-controls">
+          <button class="transport-btn btn-sm" id="btn-prev" title="Previous Track (WinRT SMTC)">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          </button>
+          <button class="transport-btn btn-play" id="btn-play-pause" title="Play / Pause (WinRT SMTC)">
+            <svg id="play-pause-icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+          <button class="transport-btn btn-sm" id="btn-next" title="Next Track (WinRT SMTC)">
+            <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+        </div>
+
+        <!-- Modular Hardware Stereo LED VU Meters -->
+        <div class="vu-meter-panel style-segmented" id="vu-meter-panel" title="Click to cycle VU meter styles (Segmented / Classic)">
+          <!-- Left Channel -->
+          <div class="vu-channel-row">
+            <span class="vu-label">L</span>
+            <div class="vu-bar-container">
+              <div class="vu-bar-fill" id="vu-fill-l"></div>
+              <div class="vu-peak-indicator" id="vu-peak-l"></div>
+            </div>
+            <span class="vu-db-readout" id="vu-db-l">-∞ dB</span>
+          </div>
+
+          <!-- Right Channel -->
+          <div class="vu-channel-row">
+            <span class="vu-label">R</span>
+            <div class="vu-bar-container">
+              <div class="vu-bar-fill" id="vu-fill-r"></div>
+              <div class="vu-peak-indicator" id="vu-peak-r"></div>
+            </div>
+            <span class="vu-db-readout" id="vu-db-r">-∞ dB</span>
+          </div>
+
+          <!-- VU Scale dB Ticks -->
+          <div class="vu-scale-ticks">
+            <span>-40</span>
+            <span>-20</span>
+            <span>-12</span>
+            <span>-6</span>
+            <span>-3</span>
+            <span>0 dB</span>
+          </div>
+        </div>
+
+        <!-- Deck Footer / Hotkey Hints -->
+        <footer class="deck-footer">
+          <div class="hotkey-hints">
+            <span><span class="key-badge">Space</span> Next</span>
+            <span><span class="key-badge">P</span> Presets</span>
+            <span><span class="key-badge">L</span> Lyrics</span>
+            <span><span class="key-badge">G</span> Vibe Log</span>
+            <span><span class="key-badge">V</span> Layout</span>
+          </div>
+          <div class="fps-counter" id="fps-display">60 FPS</div>
+        </footer>
+      </section>
+
+      <!-- Slide-Up Synced Lyrics Sheet Drawer -->
+      <div class="drawer-modal drawer-sheet" id="drawer-lyrics-sheet">
+        <div class="drawer-header">
+          <div class="lyrics-sheet-track-info">
+            <span class="lyrics-sheet-title" id="lyrics-sheet-title">Live Lyrics</span>
+            <span class="lyrics-sheet-artist" id="lyrics-sheet-artist">Paced Teleprompter</span>
+          </div>
+          <button class="icon-btn" id="btn-close-lyrics-sheet">
+            <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+        <div class="lyrics-sheet-content" id="lyrics-sheet-list"></div>
+      </div>
+
+      <!-- Vibe Log & Session Analytics Drawer -->
+      <div class="drawer-modal" id="drawer-vibe-log">
+        <div class="drawer-header">
+          <span class="drawer-title">📊 Vibe Log & Audio DNA</span>
+          <button class="icon-btn" id="btn-close-vibe-log">
+            <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+
+        <div class="drawer-tabs" id="vibe-log-tabs">
+          <button class="drawer-tab-btn active" data-period="session">Current Session</button>
+          <button class="drawer-tab-btn" data-period="today">Today</button>
+          <button class="drawer-tab-btn" data-period="week">This Week</button>
+          <button class="drawer-tab-btn" data-period="all">All-Time</button>
+        </div>
+
+        <div class="vibe-log-content">
+          <!-- Big Metric Hero Cards -->
+          <div class="vibe-stats-grid">
+            <div class="vibe-stat-box">
+              <span class="vibe-stat-num" id="vibe-stat-time">0 secs</span>
+              <span class="vibe-stat-lbl">Listening Time</span>
+            </div>
+            <div class="vibe-stat-box">
+              <span class="vibe-stat-num" id="vibe-stat-tracks">0</span>
+              <span class="vibe-stat-lbl">Tracks Played</span>
+            </div>
+            <div class="vibe-stat-box">
+              <span class="vibe-stat-num" id="vibe-stat-bpm">124</span>
+              <span class="vibe-stat-lbl">Avg BPM</span>
+            </div>
+            <div class="vibe-stat-box">
+              <span class="vibe-stat-num" id="vibe-stat-focus">0 m</span>
+              <span class="vibe-stat-lbl">Focus Time</span>
+            </div>
+          </div>
+
+          <!-- BPM Energy Breakdown Bar -->
+          <div class="vibe-section">
+            <div class="settings-section-title">BPM Energy Distribution</div>
+            <div class="bpm-distribution-bar">
+              <div class="bpm-bar-seg chill" id="bpm-bar-chill" title="Chill (<100 BPM)"></div>
+              <div class="bpm-bar-seg groove" id="bpm-bar-groove" title="Groove (100-120 BPM)"></div>
+              <div class="bpm-bar-seg energy" id="bpm-bar-energy" title="High Energy (120-135 BPM)"></div>
+              <div class="bpm-bar-seg peak" id="bpm-bar-peak" title="Peak (>135 BPM)"></div>
+            </div>
+            <div class="bpm-distribution-legend">
+              <span><span class="dot chill"></span> &lt;100 Chill</span>
+              <span><span class="dot groove"></span> 100-120 Groove</span>
+              <span><span class="dot energy"></span> 120-135 Energy</span>
+              <span><span class="dot peak"></span> &gt;135 Peak</span>
+            </div>
+          </div>
+
+          <!-- Top Rotations -->
+          <div class="vibe-section">
+            <div class="settings-section-title">Top Tracks in Rotation</div>
+            <div class="vibe-rank-list" id="vibe-top-tracks-list"></div>
+          </div>
+
+          <div class="vibe-section">
+            <div class="settings-section-title">Top Artists</div>
+            <div class="vibe-rank-list" id="vibe-top-artists-list"></div>
+          </div>
+
+          <button class="vibe-generate-btn" id="btn-gen-summary-card">
+            <span>✨ Generate Aesthetic Summary Card</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Aesthetic Summary Card Export Modal -->
+      <div class="card-modal-overlay" id="modal-vibe-card">
+        <div class="card-modal-container">
+          <div class="card-modal-header">
+            <span class="card-modal-title">🎴 Aesthetic Audio DNA Card</span>
+            <button class="icon-btn" id="btn-close-card-modal">
+              <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+            </button>
+          </div>
+
+          <div class="card-preview-stage">
+            <canvas id="card-preview-canvas" width="1200" height="1200"></canvas>
+          </div>
+
+          <div class="card-theme-picker" id="card-theme-selector">
+            <div class="style-card active" data-card-theme="obsidian">
+              <span class="style-card-title">Obsidian Glass</span>
+              <span class="style-card-desc">Dark luxury festival card</span>
+            </div>
+            <div class="style-card" data-card-theme="cyberpunk">
+              <span class="style-card-title">Cyber Neon</span>
+              <span class="style-card-desc">80s synthwave terminal</span>
+            </div>
+            <div class="style-card" data-card-theme="vinyl">
+              <span class="style-card-title">Vintage Vinyl</span>
+              <span class="style-card-desc">Japanese Obi record sleeve</span>
+            </div>
+          </div>
+
+          <div class="card-modal-actions">
+            <button class="card-action-btn secondary" id="btn-copy-card">📋 Copy to Clipboard</button>
+            <button class="card-action-btn primary" id="btn-save-card">💾 Save High-Res PNG</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Custom Theme Studio Drawer Modal -->
+      <div class="card-modal-overlay" id="modal-theme-studio">
+        <div class="card-modal-container theme-studio-box">
+          <div class="card-modal-header">
+            <span class="card-modal-title">🎨 Custom Theme & Palette Studio</span>
+            <button class="icon-btn" id="btn-close-theme-studio">
+              <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+            </button>
+          </div>
+
+          <!-- Live Theme Preview Gradient Canvas Sphere -->
+          <div class="theme-preview-orb" id="theme-studio-preview">
+            <div class="theme-preview-inner">
+              <span class="theme-preview-label">LIVE AMBIENT PREVIEW</span>
+            </div>
+          </div>
+
+          <!-- Color Pickers -->
+          <div class="studio-color-rows">
+            <div class="color-picker-item">
+              <label for="input-theme-primary">Primary Glow</label>
+              <div class="picker-input-wrap">
+                <input type="color" id="input-theme-primary" value="#ff2a6d">
+                <span class="hex-readout" id="hex-primary">#FF2A6D</span>
+              </div>
+            </div>
+            <div class="color-picker-item">
+              <label for="input-theme-secondary">Secondary Flare</label>
+              <div class="picker-input-wrap">
+                <input type="color" id="input-theme-secondary" value="#05d9e8">
+                <span class="hex-readout" id="hex-secondary">#05D9E8</span>
+              </div>
+            </div>
+            <div class="color-picker-item">
+              <label for="input-theme-vibrant">Highlight Tint</label>
+              <div class="picker-input-wrap">
+                <input type="color" id="input-theme-vibrant" value="#ffaa00">
+                <span class="hex-readout" id="hex-vibrant">#FFAA00</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Palette Presets -->
+          <div>
+            <div class="settings-section-title">Quick Duotone Presets</div>
+            <div class="quick-duotones" id="quick-duotones">
+              <button class="duotone-chip" data-p="#ff007f" data-s="#00f0ff" data-v="#7928ca" style="background: linear-gradient(135deg, #ff007f, #00f0ff);">Tokyo Neon</button>
+              <button class="duotone-chip" data-p="#b827fc" data-s="#2c90fc" data-v="#b8fd33" style="background: linear-gradient(135deg, #b827fc, #2c90fc);">Hyper Lavender</button>
+              <button class="duotone-chip" data-p="#00e676" data-s="#05d9e8" data-v="#aeea00" style="background: linear-gradient(135deg, #00e676, #05d9e8);">Acid Emerald</button>
+              <button class="duotone-chip" data-p="#ff5e3a" data-s="#ff007f" data-v="#ffd600" style="background: linear-gradient(135deg, #ff5e3a, #ff007f);">Blood Orange</button>
+              <button class="duotone-chip" data-p="#88c0d0" data-s="#5e81ac" data-v="#eceff4" style="background: linear-gradient(135deg, #88c0d0, #5e81ac);">Nordic Aurora</button>
+              <button class="duotone-chip" data-p="#ffd700" data-s="#ff4500" data-v="#ff8c00" style="background: linear-gradient(135deg, #ffd700, #ff4500);">Solar Flare</button>
+            </div>
+          </div>
+
+          <div class="card-modal-actions">
+            <button class="card-action-btn primary" id="btn-save-custom-theme">✨ Save & Apply Theme</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Preset Search Drawer -->
+      <div class="drawer-modal" id="drawer-preset-search">
+        <div class="drawer-header">
+          <span class="drawer-title">Butterchurn Presets</span>
+          <button class="icon-btn" id="btn-close-preset-drawer">
+            <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+
+        <div class="drawer-tabs" id="preset-tabs">
+          <button class="drawer-tab-btn active" data-tab="all">All Presets (<span id="total-preset-count">0</span>)</button>
+          <button class="drawer-tab-btn" data-tab="favorites">⭐ Favorites (<span id="fav-preset-count">0</span>)</button>
+        </div>
+
+        <div class="search-input-wrap">
+          <input type="text" class="search-input" id="preset-search-input" placeholder="Search presets by name or author...">
+        </div>
+
+        <div class="preset-list" id="preset-list-container"></div>
+      </div>
+
+      <!-- Tabbed Settings Drawer -->
+      <div class="drawer-modal" id="drawer-settings">
+        <div class="drawer-header">
+          <span class="drawer-title">VibeAmp Customization</span>
+          <button class="icon-btn" id="btn-close-settings-drawer">
+            <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+
+        <div class="drawer-tabs" id="settings-category-tabs">
+          <button class="drawer-tab-btn active" data-settings-tab="visuals">🎨 Visuals & Themes</button>
+          <button class="drawer-tab-btn" data-settings-tab="layout">📐 Layouts</button>
+          <button class="drawer-tab-btn" data-settings-tab="productivity">⏱️ Productivity & BPM</button>
+          <button class="drawer-tab-btn" data-settings-tab="privacy">🔒 Discord & Privacy</button>
+          <button class="drawer-tab-btn" data-settings-tab="linux" id="tab-btn-linux" style="display: none;">🐧 Bazzite / Linux</button>
+        </div>
+
+        <!-- Tab 1: Visuals & Themes -->
+        <div class="settings-tab-panel active" id="settings-panel-visuals">
+          <div>
+            <div class="settings-section-title">Enabled Header Visualizers</div>
+            <div class="settings-item-subtext">Select which visualizers appear in the top switcher bar</div>
+            <div class="visualizer-toggle-list" id="visualizer-toggle-list">
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="milkdrop" checked>
+                <span>MilkDrop 2 (Butterchurn WebGL)</span>
+              </label>
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="spectrum" checked>
+                <span>16-Band LED Spectrum</span>
+              </label>
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="oscilloscope" checked>
+                <span>Phosphor CRT Oscilloscope</span>
+              </label>
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="lyrics">
+                <span>🎤 Kinetic Lyrics Teleprompter View</span>
+              </label>
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="particles">
+                <span>✨ Gravitational Particle Vortex</span>
+              </label>
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="grid">
+                <span>Synthwave 3D Outrun Grid</span>
+              </label>
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="matrix">
+                <span>Matrix Digital Rain</span>
+              </label>
+              <label class="visualizer-toggle-item">
+                <input type="checkbox" class="toggle-switch-input" data-viz-mode="art">
+                <span>Album Art Focus View</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <div class="settings-section-header">
+              <span class="settings-section-title">Color Palette Gallery</span>
+              <button class="studio-trigger-btn" id="btn-open-theme-studio">✨ Studio</button>
+            </div>
+            <div class="settings-item-subtext">Sets the dynamic background glow, VU meter tints, and lighting accents</div>
+            
+            <div class="settings-grid-cards gallery-grid" id="theme-selector">
+              <div class="style-card active" data-theme="auto">
+                <div class="theme-swatch swatch-auto"></div>
+                <div class="theme-card-text">
+                  <span class="style-card-title">Dynamic Art</span>
+                  <span class="style-card-desc">Syncs with music cover</span>
+                </div>
+              </div>
+
+              <div class="style-card" data-theme="spectral">
+                <div class="theme-swatch swatch-spectral"></div>
+                <div class="theme-card-text">
+                  <span class="style-card-title">Spectral Mood</span>
+                  <span class="style-card-desc">Audio-reactive spectrum</span>
+                </div>
+              </div>
+
+              <div class="style-card" data-theme="sunset">
+                <div class="theme-swatch swatch-sunset"></div>
+                <div class="theme-card-text">
+                  <span class="style-card-title">Plex Sunset</span>
+                  <span class="style-card-desc">Warm amber & crimson</span>
+                </div>
+              </div>
+
+              <div class="style-card" data-theme="cyberpunk">
+                <div class="theme-swatch swatch-cyber"></div>
+                <div class="theme-card-text">
+                  <span class="style-card-title">Cyber Neon</span>
+                  <span class="style-card-desc">Electric cyan & magenta</span>
+                </div>
+              </div>
+
+              <div class="style-card" data-theme="emerald">
+                <div class="theme-swatch swatch-emerald"></div>
+                <div class="theme-card-text">
+                  <span class="style-card-title">Deep Emerald</span>
+                  <span class="style-card-desc">Lush jade & aurora</span>
+                </div>
+              </div>
+
+              <div class="style-card" data-theme="vaporwave">
+                <div class="theme-swatch swatch-vapor"></div>
+                <div class="theme-card-text">
+                  <span class="style-card-title">Midnight Vapor</span>
+                  <span class="style-card-desc">Hot pink & aqua</span>
+                </div>
+              </div>
+
+              <div class="style-card" data-theme="solar">
+                <div class="theme-swatch swatch-solar"></div>
+                <div class="theme-card-text">
+                  <span class="style-card-title">Solar Flare</span>
+                  <span class="style-card-desc">Molten gold & magma</span>
+                </div>
+              </div>
+
+              <div class="style-card" data-theme="nordic">
+                <div class="theme-swatch swatch-nordic"></div>
+                <div class="theme-card-text">
+                  <span class="style-card-title">Nordic Ice</span>
+                  <span class="style-card-desc">Glacial frost & blue</span>
+                </div>
+              </div>
+
+              <div class="style-card" data-theme="custom" id="card-theme-custom">
+                <div class="theme-swatch swatch-custom" id="swatch-custom-preview"></div>
+                <div class="theme-card-text">
+                  <span class="style-card-title">Custom Studio</span>
+                  <span class="style-card-desc" id="custom-theme-desc">User Created</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="settings-section-title">VU Meter Visual Style</div>
+            <div class="settings-item-subtext">LED hardware segments or continuous classic gradient strip</div>
+            <div class="settings-grid-cards" id="vu-style-selector">
+              <div class="style-card active" data-vu-style="segmented">
+                <span class="style-card-title">LED Micro-Blocks</span>
+                <span class="style-card-desc">Hardware Plexamp segments</span>
+              </div>
+              <div class="style-card" data-vu-style="classic">
+                <span class="style-card-title">Continuous Strip</span>
+                <span class="style-card-desc">Classic Winamp gradient</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="slider-ultrablur-speed">
+              <span>Ambient Drift Speed</span>
+              <span id="speed-val-label">0.25x (Smooth)</span>
+            </label>
+            <div class="settings-item-subtext">Controls how fast background colored lighting orbs float and evolve</div>
+            <input type="range" class="settings-slider" id="slider-ultrablur-speed" min="0.05" max="1.0" step="0.05" value="0.25">
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="slider-ultrablur-intensity">
+              <span>UltraBlur Intensity</span>
+              <span id="ultrablur-val-label">85%</span>
+            </label>
+            <div class="settings-item-subtext">Brightness and opacity of the dynamic ambient light projection</div>
+            <input type="range" class="settings-slider" id="slider-ultrablur-intensity" min="0" max="100" step="5" value="85">
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="slider-art-pulse">
+              <span>Album Art Speaker Bass Pulse</span>
+              <span id="art-pulse-val-label">1.0x (Dynamic)</span>
+            </label>
+            <div class="settings-item-subtext">Makes the album art card thump physically like a subwoofer to bass kicks</div>
+            <input type="range" class="settings-slider" id="slider-art-pulse" min="0" max="2.5" step="0.1" value="1.0">
+          </div>
+        </div>
+
+        <!-- Tab 2: Layouts & Audio -->
+        <div class="settings-tab-panel" id="settings-panel-layout">
+          <div>
+            <div class="settings-section-title">View Layout Mode</div>
+            <div class="settings-item-subtext">Docked HUD, wide side-by-side, 100% immersive, or floating mini pill</div>
+            <div class="settings-grid-cards" id="layout-mode-selector">
+              <div class="style-card active" data-layout="dock">
+                <span class="style-card-title">Vertical Dock</span>
+                <span class="style-card-desc">Stacked side panel</span>
+              </div>
+              <div class="style-card" data-layout="split">
+                <span class="style-card-title">Side-by-Side</span>
+                <span class="style-card-desc">Wide monitor split</span>
+              </div>
+              <div class="style-card" data-layout="immersive">
+                <span class="style-card-title">Immersive Full</span>
+                <span class="style-card-desc">100% Visualizer + Auto-HUD</span>
+              </div>
+              <div class="style-card" data-layout="mini">
+                <span class="style-card-title">Ghost Mini-Bar (PIP)</span>
+                <span class="style-card-desc">Floating compact strip</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-row-inline">
+            <div>
+              <div style="font-size: 11px; font-weight: 600;">Magnetic Screen Edge Snapping</div>
+              <div class="settings-item-subtext">Attracts and snaps window to monitor edges and taskbars</div>
+            </div>
+            <input type="checkbox" class="toggle-switch-input" id="toggle-edge-snapping" checked>
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="select-idle-fps">Silent Audio FPS Cap (Power Saver)</label>
+            <div class="settings-item-subtext">Limits rendering rate when waiting for audio to save CPU & battery</div>
+            <select class="settings-select" id="select-idle-fps">
+              <option value="60">60 FPS (Balanced & Smooth - Default)</option>
+              <option value="30">30 FPS (Eco / Low CPU)</option>
+              <option value="max">Display Max (Uncapped High Refresh)</option>
+            </select>
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="audio-source-select">Audio Capture Source</label>
+            <div class="settings-item-subtext">Choose between live system audio loopback, demo synth, or microphone</div>
+            <select class="settings-select" id="audio-source-select">
+              <option value="loopback">System Audio Loopback (WASAPI / PipeWire)</option>
+              <option value="synth">Ambient Demo Synth (Offline Mode)</option>
+              <option value="mic">Microphone / Line-In</option>
+            </select>
+          </div>
+
+          <div class="bazzite-tip-card" id="bazzite-quick-tip" style="display: none;">
+            <div class="tip-card-header">
+              <span class="tip-card-badge">🐧 PipeWire Tip</span>
+              <span class="tip-card-title">Desktop Audio Capture</span>
+            </div>
+            <div class="tip-card-body">
+              On Bazzite / Linux, grant the one-time <strong>"Share screen or window audio"</strong> portal permission and ensure <strong>"Include audio"</strong> is checked.
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="slider-gain">
+              <span>Input Sensitivity / Gain</span>
+              <span id="gain-val-label">1.0x</span>
+            </label>
+            <div class="settings-item-subtext">Boosts or lowers audio reactivity for quiet or loud music sources</div>
+            <input type="range" class="settings-slider" id="slider-gain" min="0.2" max="3.0" step="0.1" value="1.0">
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="slider-blend-time">
+              <span>MilkDrop Preset Blend Time</span>
+              <span id="blend-val-label">2.5s</span>
+            </label>
+            <div class="settings-item-subtext">Duration of the crossfade transition when switching between presets</div>
+            <input type="range" class="settings-slider" id="slider-blend-time" min="0.5" max="6.0" step="0.5" value="2.5">
+          </div>
+        </div>
+
+        <!-- Tab 3: Productivity & BPM -->
+        <div class="settings-tab-panel" id="settings-panel-productivity">
+          <div>
+            <div class="settings-section-title">Flow-State Pomodoro Coding Timer</div>
+            <div class="settings-item-subtext">Timed focus intervals with calming lighting transitions during breaks</div>
+            <div class="settings-row-inline" style="margin-top: 8px;">
+              <span>Enable Header Pomodoro Timer</span>
+              <input type="checkbox" class="toggle-switch-input" id="toggle-pomodoro">
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="slider-pomo-work">
+              <span>Work Session Duration</span>
+              <span id="pomo-work-label">25 min</span>
+            </label>
+            <input type="range" class="settings-slider" id="slider-pomo-work" min="5" max="60" step="5" value="25">
+          </div>
+
+          <div class="settings-row">
+            <label class="settings-label" for="slider-pomo-break">
+              <span>Break Duration</span>
+              <span id="pomo-break-label">5 min</span>
+            </label>
+            <input type="range" class="settings-slider" id="slider-pomo-break" min="1" max="20" step="1" value="5">
+          </div>
+
+          <div style="margin-top: 14px;">
+            <div class="settings-section-title">Real-Time BPM & Tempo Beat-Sync</div>
+            <div class="settings-item-subtext">Locks ambient pulses and animations to music tempo in real time</div>
+            <div class="settings-row-inline" style="margin-top: 8px;">
+              <span>Enable Beat-Tracking & Pulse Sync</span>
+              <input type="checkbox" class="toggle-switch-input" id="toggle-bpm-sync">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Discord & Privacy -->
+        <div class="settings-tab-panel" id="settings-panel-privacy">
+          <div>
+            <div class="settings-section-title">Discord Rich Presence (RPC)</div>
+            <div class="settings-item-subtext">Broadcast your active listening session and visualizer to Discord</div>
+            <div class="settings-row-inline" style="margin-top: 8px;">
+              <span>Broadcast Activity to Discord</span>
+              <input type="checkbox" class="toggle-switch-input" id="toggle-discord-rpc">
+            </div>
+          </div>
+
+          <div class="settings-row-inline" style="margin-top: 12px;">
+            <div>
+              <div style="font-size: 11px; font-weight: 600;">Approved Music Apps Only (Privacy)</div>
+              <div class="settings-item-subtext">Suppresses browser video/Twitch audio and voice calls from Discord status</div>
+            </div>
+            <input type="checkbox" class="toggle-switch-input" id="toggle-discord-whitelist" checked>
+          </div>
+
+          <div class="settings-row-inline" style="margin-top: 12px;">
+            <div>
+              <div style="font-size: 11px; font-weight: 600;">Ghost Mode (Incognito)</div>
+              <div class="settings-item-subtext">Instantly mutes and hides all Discord activity</div>
+            </div>
+            <input type="checkbox" class="toggle-switch-input" id="toggle-discord-ghost">
+          </div>
+        </div>
+
+        <!-- Tab 5: Bazzite & Linux Optimization Guide (Dynamically Shown on Linux) -->
+        <div class="settings-tab-panel" id="settings-panel-linux">
+          <div>
+            <div class="bazzite-hero-banner">
+              <div class="bazzite-hero-icon">🐧</div>
+              <div class="bazzite-hero-text">
+                <div class="bazzite-hero-title">Bazzite & Linux Integration</div>
+                <div class="bazzite-hero-subtitle" id="bazzite-distro-badge">Detected: Bazzite Linux (PipeWire + Wayland)</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tip-section-card">
+            <div class="tip-section-header">
+              <span class="tip-icon">🔊</span>
+              <span class="tip-title">PipeWire Desktop Audio Capture</span>
+            </div>
+            <div class="tip-text">
+              Bazzite routes all system audio through PipeWire and WirePlumber. When VibeAmp launches or switches to loopback, the <strong>XDG Desktop Portal</strong> prompt will appear:
+            </div>
+            <ul class="tip-list">
+              <li>Select your display or target audio stream.</li>
+              <li>Always ensure the <strong>"Include audio"</strong> checkbox is enabled.</li>
+              <li>Your music, Steam games, and browser audio will instantly drive the visualizer and VU meters.</li>
+            </ul>
+          </div>
+
+          <div class="tip-section-card">
+            <div class="tip-section-header">
+              <span class="tip-icon">🎵</span>
+              <span class="tip-title">MPRIS2 Media HUD & Track Sync</span>
+            </div>
+            <div class="tip-text">
+              VibeAmp automatically connects to Linux's native <strong>MPRIS2 D-Bus</strong> system via <code>playerctl</code>:
+            </div>
+            <ul class="tip-list">
+              <li><strong>Supported Players</strong>: Spotify, Firefox, Chrome, Brave, VLC, Amberol, MPV, Cider, and Strawberry.</li>
+              <li><strong>Transport Controls</strong>: Play, pause, skip, and previous buttons issue direct MPRIS commands.</li>
+              <li>Local album artwork caches are automatically decoded into high-res cover art.</li>
+            </ul>
+          </div>
+
+          <div class="tip-section-card">
+            <div class="tip-section-header">
+              <span class="tip-icon">🎮</span>
+              <span class="tip-title">Steam Deck & Gaming Mode Setup</span>
+            </div>
+            <div class="tip-text">
+              To launch VibeAmp in Bazzite Steam Gaming Mode or from the desktop launcher:
+            </div>
+            <div class="tip-code-snippet">
+              <code>--ozone-platform=wayland --enable-features=WebRTCPipeWireCapturer</code>
+            </div>
+            <div class="tip-text" style="margin-top: 6px; font-size: 10.5px;">
+              For classic fixed-pixel window edge snapping, pass <code>--ozone-platform=x11</code>.
+            </div>
+          </div>
+
+          <div class="tip-section-card">
+            <div class="tip-section-header">
+              <span class="tip-icon">📦</span>
+              <span class="tip-title">AppImage & Single-File Management</span>
+            </div>
+            <div class="tip-text">
+              On Bazzite's immutable filesystem, manage the portable executable with <strong>Gear Lever</strong> or place it directly in <code>~/Applications/</code>.
+            </div>
+          </div>
+        </div>
+
+        <!-- Settings Footer -->
+        <div class="settings-footer-bar">
+          <span class="persistence-status">✓ All preferences auto-saved to local profile</span>
+          <button class="settings-reset-btn" id="btn-reset-settings">Reset Defaults</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification Banner -->
+    <div class="toast-notification" id="toast-notification"></div>
+  </div>
+
+  <!-- Application Logic Modules -->
+  <script src="js/settings-manager.js"></script>
+  <script src="js/ultrablur.js"></script>
+  <script src="js/audio-engine.js"></script>
+  <script src="js/pomodoro.js"></script>
+  <script src="js/bpm-engine.js"></script>
+  <script src="js/lyrics-engine.js"></script>
+  <script src="js/vibe-log.js"></script>
+  <script src="js/visualizers/butterchurn-manager.js"></script>
+  <script src="js/visualizers/spectrum-analyzer.js"></script>
+  <script src="js/visualizers/crt-oscilloscope.js"></script>
+  <script src="js/visualizers/synthwave-grid.js"></script>
+  <script src="js/visualizers/matrix-rain.js"></script>
+  <script src="js/visualizers/particle-vortex.js"></script>
+  <script src="js/deck-hud.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

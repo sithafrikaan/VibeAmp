@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build outputs & packaged binaries
+dist/
+releases/*.exe
+releases/*.tar.gz
+releases/*.AppImage
+releases/*.zip
+releases/*.dmg
+releases/*.deb
+releases/*.rpm
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+.vscode/
+.idea/
+
+# Runtime / local user state
+window-bounds.json
+*.bak

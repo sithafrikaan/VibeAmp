@@ -1,0 +1,82 @@
+{
+  "name": "vibeamp",
+  "productName": "VibeAmp",
+  "version": "2.1.0",
+  "description": "VibeAmp • Audiophile Desktop Audio Visualizer & Media HUD",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "dist": "electron-builder --win portable",
+    "dist:linux": "electron-builder --linux AppImage",
+    "dist:dir": "electron-builder --dir",
+    "dist:all": "electron-builder -wl"
+  },
+  "keywords": [
+    "vibeamp",
+    "visualizer",
+    "butterchurn",
+    "milkdrop",
+    "audio",
+    "smtc",
+    "mpris",
+    "wasapi",
+    "pipewire",
+    "audiophile"
+  ],
+  "author": "VibeAmp",
+  "license": "MIT",
+  "dependencies": {
+    "butterchurn": "^2.6.7",
+    "butterchurn-presets": "^2.4.7"
+  },
+  "devDependencies": {
+    "electron": "^34.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.vibeamp.app",
+    "productName": "VibeAmp",
+    "icon": "build/icon.ico",
+    "asarUnpack": [
+      "**/*.ps1"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "portable"
+      ]
+    },
+    "portable": {
+      "artifactName": "VibeAmp.exe"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "AudioVideo",
+      "maintainer": "VibeAmp",
+      "synopsis": "Audiophile Desktop Audio Visualizer & Media HUD",
+      "description": "Cross-platform Audiophile Desktop Audio Visualizer & Media HUD with MilkDrop, 3D Synthwave, and real-time audio analysis"
+    },
+    "appImage": {
+      "artifactName": "VibeAmp.AppImage"
+    },
+    "nsis": {
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "files": [
+      "src/**/*",
+      "build/**/*",
+      "node_modules/**/*",
+      "package.json"
+    ]
+  }
+}

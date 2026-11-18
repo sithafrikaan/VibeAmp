@@ -1,0 +1,25 @@
+# Goal
+Build a modern, lightweight desktop audio visualizer dock inspired by Winamp 2.x, designed to run as a docked side-panel on Windows.
+
+# Tech Stack & Architecture
+- Framework: Tauri v2 (Rust backend + Webview frontend) or Electron with native Node addons.
+- Visualizer Engine: Butterchurn (WebGL port of MilkDrop 2) + Butterchurn Presets + HTML5 2D Canvas for secondary analyzers.
+- Audio Capture (Native): Windows WASAPI Loopback capture via Rust (`cpal` / `windows-rs`) or C++ audio capture. The backend must capture default output device audio in real-time, compute or forward raw PCM/FFT buffers to the frontend via IPC/Shared Memory.
+- Metadata Provider: Hook into Windows System Media Transport Controls (SMTC) via `Windows.Media.Control` API to extract track title, artist, album art, and playback status from Spotify, browsers, and media players without requiring third-party API tokens.
+
+# Core Requirements & Features
+
+1. Side-Dock Layout (380px fixed width):
+   - Pinned vertical side-panel dock with "Always on Top" toggle and transparent/borderless styling options.
+   - Top Half: WebGL Visualizer Canvas running Butterchurn with smooth preset crossfading, hotkey switching (Spacebar for next preset, 'R' for random, 'L' to lock), and preset name overlay.
+   - Visualizer Selector: Toggle between Butterchurn (MilkDrop 2), Classic 16-band LED Spectrum Analyzer with peak cap gravity decay, and Phosphor CRT Oscilloscope.
+   - Bottom Half (The Deck): Real-time hardware-style LED VU meters, RMS dB meter, and dynamic track metadata HUD (title, artist, album thumbnail, audio stream sample rate).
+
+2. Real-Time Audio Pipeline:
+   - Backend continuously captures system playback audio (zero-latency loopback).
+   - Feeds a 2048-sample FFT / Time-domain buffer to the Webview at 60 FPS.
+   - Dynamic fallbacks if no media is playing (graceful idle animation).
+
+3. Deliverables:
+   - Complete project structure with build configuration (e.g. `Cargo.toml`, `tauri.conf.json`, `main.rs`, and frontend `index.html` / `app.js` / `styles.css`).
+   - Instructions to compile and run locally on Windows.
