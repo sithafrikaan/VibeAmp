@@ -161,8 +161,55 @@ html, body {
   border-radius: var(--radius-full);
   border: 1px solid var(--border-subtle);
   margin-left: 4px;
-  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   -webkit-app-region: no-drag;
+}
+
+.mode-pill-group::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  #app-container:not(.layout-mini) .dock-header {
+    height: auto;
+    min-height: 44px;
+    flex-wrap: wrap;
+    padding: 5px 8px 6px 8px;
+    row-gap: 5px;
+    column-gap: 4px;
+  }
+  #app-container:not(.layout-mini) .dock-header-left {
+    display: contents;
+  }
+  #app-container:not(.layout-mini) .brand-badge {
+    order: 1;
+  }
+  #app-container:not(.layout-mini) .dock-header-right {
+    order: 2;
+    margin-left: auto;
+    gap: 2px;
+  }
+  #app-container:not(.layout-mini) .mode-pill-group {
+    order: 3;
+    flex: 1 0 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+  #app-container:not(.layout-mini) .pomodoro-header-badge,
+  #app-container:not(.layout-mini) .bpm-counter-badge {
+    order: 4;
+  }
+  #app-container:not(.layout-mini) .icon-btn {
+    width: 24px;
+    height: 24px;
+  }
+  #app-container:not(.layout-mini) .icon-btn svg {
+    width: 13px;
+    height: 13px;
+  }
 }
 
 .mode-pill {

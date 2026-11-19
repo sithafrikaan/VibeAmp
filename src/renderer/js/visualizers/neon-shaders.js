@@ -1,8 +1,9 @@
 /**
  * VibeAmp v3.0 • NEON Shaders — Next-Gen WebGL2 Audio-Reactive Shader Engine
- * Ultra-fast (<0.5ms GPU) fullscreen GLSL 300 es engine with 512x2 live audio texture:
+ * Ultra-fast (<0.5ms GPU) fullscreen GLSL 300 es engine with 512x2 live audio texture,
+ * exponentially smoothed audio envelopes, and monotonic integrated flow time (zero jitter/strobing!):
  *   1. 'neon-outrun'      — Raymarched 3D Outrun Horizon + Specular Wet Highway + Retro Sun
- *   2. 'neon-fluid'       — Ferrofluid / Iridescent Liquid Neon Ink driven by album art colors
+ *   2. 'neon-fluid'       — Obsidian Ferrofluid & Silky Liquid Neon Ink (eye-friendly dark luxury)
  *   3. 'neon-singularity' — Volumetric Gravitational Black Hole + Relativistic Accretion Disk
  *   4. 'neon-custom'      — Shadertoy-compatible .glsl / .frag Drag-and-Drop Loader!
  */
@@ -15,9 +16,19 @@ class NeonShaderEngine {
     this.audioTexture = null;
     this.audioTexData = new Uint8Array(512 * 2);
     this.renderScale = 1.0;
+
+    // Monotonic smooth clocks & damped audio envelopes (prevents iTime*audio teleporting!)
     this.startTime = performance.now();
+    this.lastRenderNow = performance.now();
+    this.flowTime = 0.0;
+    this.smoothBass = 0.0;
+    this.smoothMid = 0.0;
+    this.smoothTreble = 0.0;
+
     this.mouseX = 0.5;
     this.mouseY = 0.5;
+    this.smoothMouseX = 0.5;
+    this.smoothMouseY = 0.5;
     this.isActive = false;
     this.cachedRect = null;
     this.customShaderName = '';
@@ -31,6 +42,7 @@ class NeonShaderEngine {
     this.isActive = !!flag;
     if (this.isActive && this.canvas) {
       this.cachedRect = this.canvas.getBoundingClientRect();
+      this.lastRenderNow = performance.now();
     }
   }
 
@@ -74,7 +86,6 @@ class NeonShaderEngine {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 512, 2, 0, gl.RED, gl.UNSIGNED_BYTE, this.audioTexData);
 
-    // Compile built-in flagship v3.0 NEON shaders
     this.compileNamedShader('neon-outrun', this.getOutrun3DSource());
     this.compileNamedShader('neon-fluid', this.getFerrofluidSource());
     this.compileNamedShader('neon-singularity', this.getSingularitySource());
@@ -93,6 +104,7 @@ void main() {
     return `#version 300 es
 precision highp float;
 uniform float iTime;
+uniform float uFlowTime;
 uniform vec3 iResolution;
 uniform vec4 iMouse;
 uniform float uBass;
@@ -158,6 +170,7 @@ void main() {
     this.programs[name] = {
       program: prog,
       uTime: gl.getUniformLocation(prog, 'iTime'),
+      uFlowTime: gl.getUniformLocation(prog, 'uFlowTime'),
       uRes: gl.getUniformLocation(prog, 'iResolution'),
       uMouse: gl.getUniformLocation(prog, 'iMouse'),
       uBass: gl.getUniformLocation(prog, 'uBass'),
@@ -214,6 +227,29 @@ void main() {
     const h = this.canvas.height;
     if (w <= 0 || h <= 0) return;
 
+    // Delta-time normalized smooth envelopes (silky organic inertia at 60Hz–240Hz!)
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastRenderNow) * 0.001));
+    this.lastRenderNow = now;
+
+    const rawBass = audioData ? audioData.bassEnergy || 0 : 0;
+    const rawMid = audioData ? audioData.midEnergy || 0 : 0;
+    const rawTreble = audioData ? audioData.trebleEnergy || 0 : 0;
+
+    // Smooth attack / gentle liquid decay
+    const atk = 1.0 - Math.exp(-dt * 9.0);
+    const rel = 1.0 - Math.exp(-dt * 3.5);
+    this.smoothBass += (rawBass - this.smoothBass) * (rawBass > this.smoothBass ? atk : rel);
+    this.smoothMid += (rawMid - this.smoothMid) * (rawMid > this.smoothMid ? atk : rel);
+    this.smoothTreble += (rawTreble - this.smoothTreble) * (rawTreble > this.smoothTreble ? atk : rel);
+
+    // Strictly monotonic integrated flow clock — speeds up organically on music, NEVER jumps backward!
+    this.flowTime += dt * (0.28 + this.smoothBass * 0.65 + this.smoothMid * 0.35);
+
+    // Smooth cursor tracking
+    const mLerp = 1.0 - Math.exp(-dt * 5.0);
+    this.smoothMouseX += (this.mouseX - this.smoothMouseX) * mLerp;
+    this.smoothMouseY += (this.mouseY - this.smoothMouseY) * mLerp;
+
     // Upload 512x2 audio texture
     if (audioData && audioData.freqData && audioData.timeData) {
       const freq = audioData.freqData;
@@ -236,11 +272,12 @@ void main() {
 
     const t = (now - this.startTime) * 0.001;
     if (entry.uTime) gl.uniform1f(entry.uTime, t);
+    if (entry.uFlowTime) gl.uniform1f(entry.uFlowTime, this.flowTime);
     if (entry.uRes) gl.uniform3f(entry.uRes, w, h, 1.0);
-    if (entry.uMouse) gl.uniform4f(entry.uMouse, this.mouseX * w, this.mouseY * h, 0.0, 0.0);
-    if (entry.uBass) gl.uniform1f(entry.uBass, audioData ? audioData.bassEnergy || 0 : 0);
-    if (entry.uMid) gl.uniform1f(entry.uMid, audioData ? audioData.midEnergy || 0 : 0);
-    if (entry.uTreble) gl.uniform1f(entry.uTreble, audioData ? audioData.trebleEnergy || 0 : 0);
+    if (entry.uMouse) gl.uniform4f(entry.uMouse, this.smoothMouseX * w, this.smoothMouseY * h, 0.0, 0.0);
+    if (entry.uBass) gl.uniform1f(entry.uBass, this.smoothBass);
+    if (entry.uMid) gl.uniform1f(entry.uMid, this.smoothMid);
+    if (entry.uTreble) gl.uniform1f(entry.uTreble, this.smoothTreble);
     if (entry.uPrimary) gl.uniform3f(entry.uPrimary, p.r / 255, p.g / 255, p.b / 255);
     if (entry.uSecondary) gl.uniform3f(entry.uSecondary, s.r / 255, s.g / 255, s.b / 255);
     if (entry.uVibrant) gl.uniform3f(entry.uVibrant, v.r / 255, v.g / 255, v.b / 255);
@@ -250,7 +287,7 @@ void main() {
   }
 
   // =========================================================================
-  // SHADER 1: NEON RAYMARCHED OUTRUN 3D HORIZON
+  // SHADER 1: NEON RAYMARCHED OUTRUN 3D HORIZON (Monotonic Smooth Flow)
   // =========================================================================
   getOutrun3DSource() {
     return `
@@ -270,34 +307,30 @@ void main() {
   vec3 cVib = mix(uColorVibrant, vec3(1.0, 0.72, 0.15), 0.35);
 
   if (uv.y >= horizon) {
-    // Sky dome + atmospheric glow
     float skyY = clamp((uv.y - horizon) * 1.8, 0.0, 1.0);
-    col = mix(cSec * 0.48 + cPri * 0.15, vec3(0.02, 0.006, 0.055), pow(skyY, 0.65));
+    col = mix(cSec * 0.45 + cPri * 0.15, vec3(0.02, 0.006, 0.055), pow(skyY, 0.65));
 
-    // Twinkling starfield
     vec2 starUv = floor(uv * 110.0);
     float starRnd = hash21(starUv);
     if (starRnd > 0.992) {
-      float twinkle = 0.4 + 0.6 * sin(iTime * 3.0 + starRnd * 80.0);
-      col += vec3(0.9, 0.95, 1.0) * twinkle * smoothstep(0.05, 0.45, uv.y - horizon) * (0.7 + uTreble * 0.8);
+      float twinkle = 0.4 + 0.6 * sin(iTime * 2.5 + starRnd * 80.0);
+      col += vec3(0.9, 0.95, 1.0) * twinkle * smoothstep(0.05, 0.45, uv.y - horizon) * (0.65 + uTreble * 0.6);
     }
 
-    // Retro Volumetric Sun with bass-pulsing scanlines
     vec2 sunPos = vec2(0.0, horizon + 0.18);
-    float sunR = 0.20 * (1.0 + uBass * 0.16);
+    float sunR = 0.20 * (1.0 + uBass * 0.14);
     float dSun = length(uv - sunPos);
-    col += mix(cSec, cVib, 0.5) * exp(-dSun * 4.2) * (0.65 + uBass * 0.55);
+    col += mix(cSec, cVib, 0.5) * exp(-dSun * 4.4) * (0.58 + uBass * 0.45);
 
     if (dSun < sunR) {
       float sunGrad = clamp((uv.y - (sunPos.y - sunR)) / (sunR * 2.0), 0.0, 1.0);
       vec3 sunCol = mix(cSec, vec3(1.0, 0.94, 0.35), pow(sunGrad, 0.75));
-      float stripe = sin((uv.y - horizon) * 115.0 - iTime * 2.5);
+      float stripe = sin((uv.y - horizon) * 115.0 - uFlowTime * 3.5);
       float cut = smoothstep(0.55, 0.05, sunGrad);
       float mask = step(-0.35 + cut * 0.95, stripe);
       col = mix(col, sunCol, mix(1.0, mask, cut));
     }
 
-    // Audio-reactive stereo mountain skyline
     float mX = abs(uv.x);
     if (mX > 0.08) {
       float spec = texture(uAudioTex, vec2(clamp(mX * 0.55, 0.02, 0.65), 0.25)).r;
@@ -306,22 +339,19 @@ void main() {
       if (uv.y < ridge) {
         float distEdge = ridge - uv.y;
         float wire = exp(-distEdge * 140.0);
-        col = vec3(0.03, 0.008, 0.07) + cSec * wire * (1.5 + uBass * 1.2);
-        // Subtle vertical wireframe ribs
+        col = vec3(0.03, 0.008, 0.07) + cSec * wire * (1.4 + uBass * 1.0);
         float rib = smoothstep(0.92, 1.0, abs(sin(uv.x * 48.0)));
         col += cPri * rib * 0.14 * smoothstep(0.14, 0.0, distEdge);
       }
     }
   } else {
-    // 3D Perspective Wet Reflective Cyber Highway
     float py = max(0.003, horizon - uv.y);
     float z = 0.24 / py;
     float x = uv.x * z;
-    float speed = iTime * 2.8;
+    float scroll = uFlowTime * 4.8;
 
-    // Subtle bass undulation
     float gridX = abs(fract(x * 0.85) - 0.5);
-    float gridZ = abs(fract(z * 0.65 - speed) - 0.5);
+    float gridZ = abs(fract(z * 0.65 - scroll) - 0.5);
     float lineX = smoothstep(0.045, 0.006, gridX * (1.0 + py * 2.2));
     float lineZ = smoothstep(0.055, 0.008, gridZ);
 
@@ -329,27 +359,26 @@ void main() {
     float roadMask = smoothstep(0.45, 0.12, abs(x));
     vec3 gridCol = mix(cPri, cSec, roadMask * 0.85);
     col = vec3(0.015, 0.004, 0.035);
-    col += gridCol * max(lineX, lineZ) * fog * (1.1 + uBass * 0.8);
+    col += gridCol * max(lineX, lineZ) * fog * (1.05 + uBass * 0.65);
 
-    // Specular wet sun reflection down center highway
-    float shimmer = 0.8 + 0.2 * sin(z * 5.0 - iTime * 8.0);
+    float shimmer = 0.85 + 0.15 * sin(z * 4.0 - uFlowTime * 9.0);
     float refl = exp(-abs(uv.x) * (6.0 + py * 14.0)) * exp(-py * 3.0) * shimmer;
-    col += mix(cSec, cVib, 0.45) * refl * (0.65 + uBass * 0.6);
+    col += mix(cSec, cVib, 0.45) * refl * (0.55 + uBass * 0.5);
   }
 
-  // Horizon Neon Laser Bloom
-  float hGlow = exp(-abs(uv.y - horizon) * 65.0);
-  col += mix(cSec, vec3(1.0), 0.55) * hGlow * (1.0 + uBass * 0.7);
+  float hGlow = exp(-abs(uv.y - horizon) * 68.0);
+  col += mix(cSec, vec3(1.0), 0.50) * hGlow * (0.9 + uBass * 0.55);
 
-  // Subtle CRT scanlines + vignette
-  col *= 0.94 + 0.06 * sin(gl_FragCoord.y * 1.5);
-  col *= 1.0 - dot(uv * 0.75, uv * 0.75);
+  col *= 0.95 + 0.05 * sin(gl_FragCoord.y * 1.5);
+  col *= 1.0 - dot(uv * 0.72, uv * 0.72);
   outColor = vec4(pow(max(col, 0.0), vec3(0.92)), 1.0);
 }`;
   }
 
   // =========================================================================
-  // SHADER 2: FERROFLUID / IRIDESCENT LIQUID NEON INK
+  // SHADER 2: OBSIDIAN FERROFLUID & SILKY LIQUID NEON INK
+  // Deep glossy dark liquid currents with sculptural neon rim-lighting,
+  // organic viscous folding, gentle bass ripples, and filmic eye-friendly contrast!
   // =========================================================================
   getFerrofluidSource() {
     return `
@@ -362,68 +391,113 @@ float hash(vec2 p) {
 float noise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = hash(i);
-  float b = hash(i + vec2(1.0, 0.0));
-  float c = hash(i + vec2(0.0, 1.0));
-  float d = hash(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
 }
 
+// Smooth 4-octave liquid heightfield (soft & glossy, never noisy static)
 float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
-  for (int i = 0; i < 5; i++) {
+  mat2 m = rot(0.55);
+  for (int i = 0; i < 4; i++) {
     v += a * noise(p);
-    p = rot(0.58) * p * 2.02 + vec2(1.7, 9.2);
+    p = m * p * 1.92 + vec2(1.3, 2.7);
     a *= 0.5;
   }
   return v;
 }
 
+// Evaluate glossy viscous ferrofluid surface height at uv
+float fluidHeight(vec2 uv, float ft, vec2 mousePos) {
+  // Gentle radial ripple pulsing outward from center on bass swells
+  float distC = length(uv);
+  float ripple = sin(distC * 9.0 - ft * 2.6) * exp(-distC * 1.6) * (0.06 + uBass * 0.16);
+
+  // Subtle magnetic pull toward mouse cursor
+  float distM = length(uv - mousePos);
+  float cursorWell = exp(-distM * 3.8) * 0.18;
+
+  vec2 p = uv * 1.55;
+  // Two-stage smooth curl-like advection driven ONLY by monotonic uFlowTime
+  vec2 q = vec2(
+    fbm(p + vec2(ft * 0.18, -ft * 0.14)),
+    fbm(p + vec2(-ft * 0.15, ft * 0.20) + vec2(4.1, 1.9))
+  );
+  vec2 w = vec2(
+    fbm(p + 1.85 * q + vec2(ft * 0.12, ft * 0.09) + vec2(1.7, 9.2)),
+    fbm(p + 1.85 * q + vec2(-ft * 0.11, ft * 0.13) + vec2(8.3, 2.8))
+  );
+
+  float h = fbm(p + 1.75 * w) + ripple + cursorWell;
+  return h;
+}
+
+// Filmic ACES tonemapper so neon highlights stay velvety & never blast eyes
+vec3 acesTone(vec3 x) {
+  const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * iResolution.xy) / min(iResolution.x, iResolution.y);
-  vec2 m = (iMouse.xy / iResolution.xy - 0.5) * 0.6;
-  float t = iTime * (0.28 + uMid * 0.25);
+  vec2 mousePos = (iMouse.xy - 0.5 * iResolution.xy) / min(iResolution.x, iResolution.y);
+  float ft = uFlowTime;
 
-  float r = length(uv - m * 0.35);
-  float spec = texture(uAudioTex, vec2(clamp(r * 0.65, 0.02, 0.8), 0.25)).r;
-  float wave = texture(uAudioTex, vec2(clamp(uv.x * 0.5 + 0.5, 0.0, 1.0), 0.75)).r - 0.5;
+  // Finite-difference 3D surface normal of the glossy liquid mercury/obsidian surface
+  float eps = 0.022;
+  float hC = fluidHeight(uv, ft, mousePos);
+  float hX = fluidHeight(uv + vec2(eps, 0.0), ft, mousePos);
+  float hY = fluidHeight(uv + vec2(0.0, eps), ft, mousePos);
+  vec3 N = normalize(vec3((hC - hX) * 14.0, (hC - hY) * 14.0, 1.0));
+  vec3 V = vec3(0.0, 0.0, 1.0);
 
-  // Domain-warped liquid ink velocity field
-  vec2 p = uv * (2.2 - uBass * 0.35);
-  vec2 q = vec2(fbm(p + vec2(t * 0.4, -t * 0.3)), fbm(p + vec2(-t * 0.35, t * 0.45) + 4.2));
-  vec2 w = vec2(fbm(p + 3.2 * q + vec2(1.7, 9.2) + 0.35 * t), fbm(p + 3.2 * q + vec2(8.3, 2.8) - 0.3 * t));
-  float f = fbm(p + (2.6 + uBass * 1.4) * w + wave * 0.45);
+  // Two slowly orbiting studio neon key/rim lights
+  vec3 L1 = normalize(vec3(cos(ft * 0.25) * 0.85, sin(ft * 0.20) * 0.75, 0.65));
+  vec3 L2 = normalize(vec3(-sin(ft * 0.19) * 0.85, cos(ft * 0.23) * 0.75, 0.55));
+  vec3 H1 = normalize(L1 + V);
+  vec3 H2 = normalize(L2 + V);
 
-  // Specular metallic ferrofluid normal approximation
-  float eps = 0.015;
-  float fx = fbm(p + vec2(eps, 0.0) + 2.6 * w) - f;
-  float fy = fbm(p + vec2(0.0, eps) + 2.6 * w) - f;
-  vec3 n = normalize(vec3(-fx * 18.0, -fy * 18.0, 1.0));
-  vec3 lightDir = normalize(vec3(cos(iTime * 0.5), sin(iTime * 0.4), 0.85));
-  float specHighlight = pow(max(dot(n, lightDir), 0.0), 14.0);
-  float rim = pow(1.0 - max(n.z, 0.0), 2.5);
+  float diff1 = max(dot(N, L1), 0.0);
+  float diff2 = max(dot(N, L2), 0.0);
+  float spec1 = pow(max(dot(N, H1), 0.0), 28.0);
+  float spec2 = pow(max(dot(N, H2), 0.0), 22.0);
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
 
-  // Blend obsidian liquid base with live UltraBlur album palette
-  vec3 col = vec3(0.02, 0.02, 0.04);
-  col = mix(col, uColorPrimary * 0.95, smoothstep(0.22, 0.68, f));
-  col = mix(col, uColorSecondary * 1.05, smoothstep(0.35, 0.85, length(q)));
-  col = mix(col, uColorVibrant * 1.25, smoothstep(0.55, 0.95, length(w)) * (0.55 + spec * 0.75));
+  // Smooth contour ribbon along fluid crests (iridescent ink veins in dark obsidian)
+  float crest = smoothstep(0.56, 0.84, hC);
+  float vein = exp(-abs(hC - 0.66) * 24.0);
 
-  // Iridescent specular ridge & bass core glow
-  col += mix(uColorVibrant, vec3(1.0), 0.65) * specHighlight * (0.65 + uTreble * 0.9);
-  col += uColorPrimary * rim * (0.45 + uBass * 0.65);
-  col += uColorVibrant * exp(-r * 3.8) * (0.18 + uBass * 0.45);
+  // Deep obsidian base (~68% dark luxury void so jewel-like colors float gracefully)
+  vec3 col = vec3(0.012, 0.014, 0.026);
 
-  // Vignette
-  col *= 1.0 - smoothstep(0.55, 1.35, length(uv));
-  outColor = vec4(col, 1.0);
+  // Rich subsurface liquid chroma in folds (preserves vibrant album-art palette without eye-blast)
+  col += uColorPrimary * diff1 * crest * (0.48 + uBass * 0.35);
+  col += uColorSecondary * diff2 * smoothstep(0.42, 0.78, hC) * (0.42 + uMid * 0.28);
+
+  // Sculptural iridescent rim-light & liquid neon veins tracing the 3D fluid ridges
+  col += mix(uColorPrimary, uColorVibrant, 0.45) * fresnel * (0.72 + uBass * 0.48);
+  col += uColorSecondary * vein * (0.44 + uMid * 0.38);
+
+  // Crisp glossy wet-mercury specular highlights tinted by palette
+  col += mix(uColorVibrant, vec3(1.0), 0.38) * spec1 * (0.58 + uTreble * 0.60);
+  col += mix(uColorPrimary, vec3(1.0), 0.25) * spec2 * (0.42 + uBass * 0.40);
+
+  // Gentle soft vignette framing the Obsidian Glass dock
+  float vig = 1.0 - smoothstep(0.45, 1.38, length(uv));
+  col *= (0.35 + 0.65 * vig);
+
+  col = acesTone(col);
+  outColor = vec4(pow(col, vec3(0.95)), 1.0);
 }`;
   }
 
   // =========================================================================
-  // SHADER 3: CYBERNETIC SINGULARITY 3D (BLACK HOLE + ACCRETION DISK)
+  // SHADER 3: CYBERNETIC SINGULARITY 3D (Monotonic Smooth Accretion Swirl)
   // =========================================================================
   getSingularitySource() {
     return `
@@ -437,58 +511,56 @@ float hash21(vec2 p) {
 
 void main() {
   vec2 uv = (gl_FragCoord.xy - 0.5 * iResolution.xy) / min(iResolution.x, iResolution.y);
-  vec2 m = (iMouse.xy / iResolution.xy - 0.5) * 0.28;
-  uv -= m * 0.4;
+  vec2 m = (iMouse.xy / iResolution.xy - 0.5) * 0.26;
+  uv -= m * 0.38;
 
   float r = length(uv);
   float a = atan(uv.y, uv.x);
+  float ft = uFlowTime;
 
-  // Gravitational lensing distortion around event horizon
-  float horizonR = 0.145 * (1.0 + uBass * 0.15);
+  float horizonR = 0.145 * (1.0 + uBass * 0.12);
   float lens = horizonR / max(r, 0.04);
   vec2 lensedUv = uv * (1.0 - 0.22 * lens * lens);
 
-  vec3 col = vec3(0.01, 0.01, 0.025);
+  vec3 col = vec3(0.01, 0.01, 0.024);
 
-  // Multi-layer GPU spiraling star/plasma field (thousands of orbiting particles)
+  // Smooth monotonically orbiting multi-layer plasma stars (ZERO backward teleporting!)
   for (float layer = 0.0; layer < 4.0; layer++) {
-    float speed = (0.35 + layer * 0.22) * (1.0 + uBass * 0.5);
-    float swirl = a + (1.6 / (r + 0.16)) - iTime * speed;
-    vec2 polar = vec2(swirl * (3.0 + layer * 2.0), log(r + 0.06) * (6.0 + layer * 2.0) - iTime * 0.5);
+    float speed = 0.55 + layer * 0.32;
+    float swirl = a + (1.5 / (r + 0.16)) - ft * speed;
+    vec2 polar = vec2(swirl * (3.0 + layer * 2.0), log(r + 0.06) * (6.0 + layer * 2.0) - ft * 0.65);
     vec2 cell = floor(polar);
     vec2 f = fract(polar) - 0.5;
     float rnd = hash21(cell + layer * 19.7);
-    if (rnd > 0.62) {
+    if (rnd > 0.64) {
       float spec = texture(uAudioTex, vec2(fract(rnd * 7.3) * 0.6, 0.25)).r;
-      vec2 offset = vec2(hash21(cell + 3.1) - 0.5, hash21(cell + 8.7) - 0.5) * 0.55;
+      vec2 offset = vec2(hash21(cell + 3.1) - 0.5, hash21(cell + 8.7) - 0.5) * 0.52;
       float d = length(f - offset);
-      float spark = smoothstep(0.16, 0.01, d) * (0.45 + spec * 1.2 + uBass * 0.5);
+      float spark = smoothstep(0.15, 0.01, d) * (0.42 + spec * 0.95 + uBass * 0.42);
       vec3 pCol = mix(uColorPrimary, uColorVibrant, fract(rnd * 13.7));
       if (layer > 2.0) pCol = mix(pCol, uColorSecondary, 0.5);
       col += pCol * spark * smoothstep(horizonR * 0.9, horizonR * 2.6, r);
     }
   }
 
-  // Relativistic Accretion Disk (elliptical perspective)
-  vec2 diskUv = rot(0.22 * sin(iTime * 0.3)) * lensedUv;
+  // Relativistic Accretion Disk
+  vec2 diskUv = rot(0.20 * sin(ft * 0.45)) * lensedUv;
   diskUv.y *= 2.85;
   float dr = length(diskUv);
   float da = atan(diskUv.y, diskUv.x);
   float freqRing = texture(uAudioTex, vec2(clamp(abs(da) / 3.14159 * 0.55, 0.02, 0.65), 0.25)).r;
-  float bands = 0.55 + 0.45 * sin(dr * 36.0 - iTime * 5.0 + da * 3.0);
-  float diskGlow = exp(-abs(dr - (0.34 + uBass * 0.05)) * 10.5) * bands * (0.85 + freqRing * 1.1 + uBass * 0.6);
-  col += mix(uColorPrimary, uColorVibrant, clamp(freqRing + 0.25, 0.0, 1.0)) * diskGlow * 1.3;
+  float bands = 0.55 + 0.45 * sin(dr * 34.0 - ft * 6.5 + da * 3.0);
+  float diskGlow = exp(-abs(dr - (0.34 + uBass * 0.04)) * 10.5) * bands * (0.78 + freqRing * 0.95 + uBass * 0.5);
+  col += mix(uColorPrimary, uColorVibrant, clamp(freqRing + 0.25, 0.0, 1.0)) * diskGlow * 1.15;
 
-  // Photon Ring around Event Horizon
-  float photonRing = exp(-abs(r - horizonR * 1.08) * 58.0) * (1.2 + uBass * 1.3 + uTreble * 0.6);
-  col += mix(uColorVibrant, vec3(1.0), 0.6) * photonRing;
+  // Photon Ring
+  float photonRing = exp(-abs(r - horizonR * 1.08) * 58.0) * (1.05 + uBass * 1.05 + uTreble * 0.45);
+  col += mix(uColorVibrant, vec3(1.0), 0.55) * photonRing;
 
-  // Event Horizon Black Core
+  // Black Event Horizon Core
   float coreMask = smoothstep(horizonR * 0.92, horizonR * 1.06, r);
   col *= coreMask;
-
-  // Subtle volumetric core halo
-  col += uColorSecondary * exp(-r * 3.5) * (0.14 + uBass * 0.25) * coreMask;
+  col += uColorSecondary * exp(-r * 3.6) * (0.12 + uBass * 0.20) * coreMask;
 
   outColor = vec4(col, 1.0);
 }`;
