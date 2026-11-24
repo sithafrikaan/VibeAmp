@@ -49,7 +49,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -80,7 +82,13 @@ fun VisualizerStage(
     track: TrackInfo,
     preset: PlasmaPreset,
     lyrics: List<LyricLine>,
+    lyricsLoading: Boolean,
     currentPositionMs: Long,
+    isImmersive: Boolean,
+    milkCommandNonce: Long,
+    pendingMilkCommand: MilkDropCommand?,
+    onMilkPresetsReady: (List<String>, String) -> Unit,
+    onMilkPresetChanged: (String) -> Unit,
     onTapStage: () -> Unit,
     onDoubleTapStage: () -> Unit,
     onSwipeNext: () -> Unit,
@@ -96,38 +104,20 @@ fun VisualizerStage(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF07070B))
-            .pointerInput(mode) {
-                detectTapGestures(
-                    onTap = { off ->
-                        touchX = off.x
-                        touchY = off.y
-                        onTapStage()
-                    },
-                    onDoubleTap = { off ->
-                        touchX = off.x
-                        touchY = off.y
-                        onDoubleTapStage()
-                    }
-                )
-            }
-            .pointerInput(mode) {
-                detectHorizontalDragGestures(
-                    onDragStart = { dragAccum = 0f },
-                    onHorizontalDrag = { change, dragAmount ->
-                        touchX = change.position.x
-                        touchY = change.position.y
-                        dragAccum += dragAmount
-                    },
-                    onDragEnd = {
-                        if (dragAccum < -90f) onSwipeNext()
-                        else if (dragAccum > 90f) onSwipePrev()
-                        dragAccum = 0f
-                    }
-                )
-            }
     ) {
-        when {
-            mode.isAgsl -> AgslVisualizerCanvas(
+        // Keep Real Butterchurn MilkDrop 2 mounted when selected (pauses at 0% GPU when hidden)
+        if (mode == VisualizerMode.PLASMA_ORGANIC) {
+            MilkDropWebViewSurface(
+                audio = audio,
+                isActive = true,
+                commandNonce = milkCommandNonce,
+                pendingCommand = pendingMilkCommand,
+                onPresetsReady = onMilkPresetsReady,
+                onPresetChanged = onMilkPresetChanged,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (mode.isAgsl) {
+            AgslVisualizerCanvas(
                 mode = mode,
                 audio = audio,
                 palette = palette,
@@ -135,17 +125,61 @@ fun VisualizerStage(
                 touchX = touchX,
                 touchY = touchY
             )
-            mode == VisualizerMode.SPECTRUM_LED -> SpectrumLedCanvas(audio = audio, palette = palette)
-            mode == VisualizerMode.CRT_SCOPE -> CrtOscilloscopeCanvas(audio = audio, palette = palette)
-            mode == VisualizerMode.PARTICLE_VORTEX -> ParticleVortexCanvas(audio = audio, palette = palette, touchX = touchX, touchY = touchY)
-            mode == VisualizerMode.MATRIX_RAIN -> MatrixRainCanvas(audio = audio, palette = palette)
-            mode == VisualizerMode.ART_FOCUS -> ArtFocusStage(track = track, audio = audio, palette = palette)
-            mode == VisualizerMode.SYNCED_LYRICS -> SyncedLyricsStage(
+        } else if (mode == VisualizerMode.SPECTRUM_LED) {
+            SpectrumLedCanvas(audio = audio, palette = palette)
+        } else if (mode == VisualizerMode.CRT_SCOPE) {
+            CrtOscilloscopeCanvas(audio = audio, palette = palette)
+        } else if (mode == VisualizerMode.PARTICLE_VORTEX) {
+            ParticleVortexCanvas(audio = audio, palette = palette, touchX = touchX, touchY = touchY)
+        } else if (mode == VisualizerMode.MATRIX_RAIN) {
+            MatrixRainCanvas(audio = audio, palette = palette)
+        } else if (mode == VisualizerMode.ART_FOCUS) {
+            ArtFocusStage(track = track, audio = audio, palette = palette, isImmersive = isImmersive)
+        } else if (mode == VisualizerMode.SYNCED_LYRICS) {
+            SyncedLyricsStage(
                 lyrics = lyrics,
+                lyricsLoading = lyricsLoading,
                 currentPositionMs = currentPositionMs,
                 palette = palette,
                 audio = audio,
                 onSeekLyricMs = onSeekLyricMs
+            )
+        }
+
+        // Transparent native gesture layer on top of visualizers (except Lyrics which scrolls itself!)
+        if (mode != VisualizerMode.SYNCED_LYRICS) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(mode) {
+                        detectTapGestures(
+                            onTap = { off ->
+                                touchX = off.x
+                                touchY = off.y
+                                onTapStage()
+                            },
+                            onDoubleTap = { off ->
+                                touchX = off.x
+                                touchY = off.y
+                                onDoubleTapStage()
+                            }
+                        )
+                    }
+                    .pointerInput(mode) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragAccum = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                touchX = change.position.x
+                                touchY = change.position.y
+                                dragAccum += dragAmount
+                            },
+                            onDragEnd = {
+                                if (dragAccum < -90f) onSwipeNext()
+                                else if (dragAccum > 90f) onSwipePrev()
+                                dragAccum = 0f
+                            }
+                        )
+                    }
             )
         }
     }
@@ -162,8 +196,10 @@ fun AgslVisualizerCanvas(
     modifier: Modifier = Modifier
 ) {
     val shader = remember(mode) { AgslShaders.createShaderForMode(mode) }
-    val brush = remember(shader) { ShaderBrush(shader) }
+    val nativePaint = remember(mode) { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
 
+    // Drawing via nativeCanvas with fresh Paint.shader guarantees Skia/Vulkan refreshes
+    // EVERY audio uniform on EVERY 120Hz frame (fixes Compose ShaderBrush caching!)
     Canvas(modifier = modifier.fillMaxSize()) {
         AgslShaders.updateUniforms(
             shader = shader,
@@ -176,7 +212,10 @@ fun AgslVisualizerCanvas(
             touchY = touchY,
             preset = preset
         )
-        drawRect(brush = brush)
+        nativePaint.shader = shader
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, nativePaint)
+        }
     }
 }
 
@@ -187,7 +226,7 @@ fun UltraBlurBackdrop(
     modifier: Modifier = Modifier
 ) {
     val shader = remember { AgslShaders.createShaderForMode(VisualizerMode.ART_FOCUS) }
-    val brush = remember(shader) { ShaderBrush(shader) }
+    val nativePaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     Canvas(modifier = modifier.fillMaxSize()) {
         AgslShaders.updateUniforms(
             shader = shader,
@@ -199,7 +238,10 @@ fun UltraBlurBackdrop(
             touchX = size.width * 0.5f,
             touchY = size.height * 0.5f
         )
-        drawRect(brush = brush)
+        nativePaint.shader = shader
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, nativePaint)
+        }
     }
 }
 
@@ -414,9 +456,14 @@ private fun MatrixRainCanvas(audio: AudioFrame, palette: VibePalette) {
 }
 
 @Composable
-private fun ArtFocusStage(track: TrackInfo, audio: AudioFrame, palette: VibePalette) {
-    val pulseScale = 1.0f + (audio.bass * 0.11f)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+private fun ArtFocusStage(track: TrackInfo, audio: AudioFrame, palette: VibePalette, isImmersive: Boolean) {
+    val pulseScale = 1.0f + (audio.bass * 0.12f)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = if (isImmersive) 170.dp else 0.dp),
+        contentAlignment = Alignment.Center
+    ) {
         UltraBlurBackdrop(audio = audio, palette = palette)
         Box(
             modifier = Modifier
@@ -479,6 +526,7 @@ private fun ArtFocusStage(track: TrackInfo, audio: AudioFrame, palette: VibePale
 @Composable
 private fun SyncedLyricsStage(
     lyrics: List<LyricLine>,
+    lyricsLoading: Boolean,
     currentPositionMs: Long,
     palette: VibePalette,
     audio: AudioFrame,
@@ -512,14 +560,14 @@ private fun SyncedLyricsStage(
         UltraBlurBackdrop(audio = audio, palette = palette)
         if (lyrics.isEmpty()) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
+                modifier = Modifier.fillMaxSize().padding(bottom = 170.dp, start = 32.dp, end = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
+                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(40.dp))
                 Text(
-                    text = "Play a song to sync live karaoke lyrics via LRCLIB",
-                    color = Color.White.copy(alpha = 0.55f),
+                    text = if (lyricsLoading) "Synchronizing lyrics via LRCLIB..." else "No synced lyrics found for this track",
+                    color = Color.White.copy(alpha = 0.60f),
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 12.dp)

@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Equalizer
@@ -42,11 +45,14 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -59,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -70,7 +77,6 @@ import com.vibeamp.android.R
 import com.vibeamp.android.model.AudioFrame
 import com.vibeamp.android.model.DeckSkin
 import com.vibeamp.android.model.EqState
-import com.vibeamp.android.model.PlasmaPreset
 import com.vibeamp.android.model.TrackInfo
 import com.vibeamp.android.model.VibePalette
 import com.vibeamp.android.model.VisualizerMode
@@ -227,11 +233,11 @@ private fun HeaderIconButton(
 }
 
 /**
- * Floating MilkFlow Preset HUD Pill (directly mirrors the top-left badge & top-right pill from user's screenshot!)
+ * Floating MilkDrop 2 Preset HUD Pill (directly mirrors the top-left badge & top-right pill from desktop VibeAmp!)
  */
 @Composable
 fun PresetOverlayHud(
-    preset: PlasmaPreset,
+    presetName: String,
     isFavorite: Boolean,
     isLocked: Boolean,
     autoCycleSeconds: Int,
@@ -262,7 +268,7 @@ fun PresetOverlayHud(
                 .padding(horizontal = 12.dp, vertical = 5.dp)
         ) {
             Text(
-                text = preset.name,
+                text = presetName,
                 color = Color.White.copy(alpha = 0.92f),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -475,7 +481,7 @@ fun FloatingObsidianDeck(
             }
         }
 
-        // Interactive Track Progress Scrubber (shown when track has real duration)
+        // Sleek Glowing Hairline Progress Scrubber (matches Obsidian Glass desktop deck)
         if (track.durationMs > 1000L) {
             val fraction = (currentPositionMs.toFloat() / track.durationMs.toFloat()).coerceIn(0f, 1f)
             Row(
@@ -489,15 +495,12 @@ fun FloatingObsidianDeck(
                     fontSize = 9.5.sp,
                     fontFamily = FontFamily.Monospace
                 )
-                Slider(
-                    value = fraction,
-                    onValueChange = { f -> onSeekMs((f * track.durationMs).toLong()) },
-                    modifier = Modifier.weight(1f).height(20.dp),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = palette.primary,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.14f)
-                    )
+                ObsidianProgressScrubber(
+                    fraction = fraction,
+                    accent = palette.primary,
+                    vibrant = palette.vibrant,
+                    onSeekFraction = { f -> onSeekMs((f * track.durationMs).toLong()) },
+                    modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = formatDurationMs(track.durationMs),
@@ -651,4 +654,192 @@ fun formatDurationMs(ms: Long): String {
     val mins = totalSec / 60L
     val secs = totalSec % 60L
     return "$mins:${secs.toString().padStart(2, '0')}"
+}
+
+/**
+ * Sleek 4dp Glowing Hairline Scrubber (replaces chunky Material3 Slider on the Obsidian Deck)
+ */
+@Composable
+fun ObsidianProgressScrubber(
+    fraction: Float,
+    accent: Color,
+    vibrant: Color,
+    onSeekFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier
+            .height(22.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val f = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onSeekFraction(f)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onSeekFraction(f)
+                }
+            }
+    ) {
+        val trackH = 3.5.dp.toPx()
+        val cy = size.height * 0.5f
+        val top = cy - trackH * 0.5f
+        val fillW = (size.width * fraction.coerceIn(0f, 1f)).coerceAtLeast(0f)
+
+        // Subtle glass rail
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.15f),
+            topLeft = Offset(0f, top),
+            size = Size(size.width, trackH),
+            cornerRadius = CornerRadius(trackH, trackH)
+        )
+
+        // Glowing active gradient fill
+        if (fillW > 1f) {
+            drawRoundRect(
+                brush = Brush.horizontalGradient(listOf(accent, vibrant)),
+                topLeft = Offset(0f, top),
+                size = Size(fillW, trackH),
+                cornerRadius = CornerRadius(trackH, trackH)
+            )
+        }
+
+        // Precision thumb dot + soft halo
+        val thumbX = fillW.coerceIn(4.dp.toPx(), (size.width - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()))
+        drawCircle(color = vibrant.copy(alpha = 0.28f), radius = 8.dp.toPx(), center = Offset(thumbX, cy))
+        drawCircle(color = Color.White, radius = 4.dp.toPx(), center = Offset(thumbX, cy))
+    }
+}
+
+/**
+ * Play-Store Friendly Privacy & Transparency Disclosure Dialog
+ * Shown BEFORE Android's scary system permission screens so users understand VibeAmp captures ZERO personal data.
+ */
+@Composable
+fun PermissionPrivacyDialog(
+    type: PermissionDialogType,
+    accent: Color,
+    onDismiss: () -> Unit,
+    onContinue: () -> Unit
+) {
+    if (type == PermissionDialogType.NONE) return
+
+    val isAudio = type == PermissionDialogType.AUDIO
+    val title = if (isAudio) "How Audio Sync Works" else "How Track & Album Art Sync Works"
+    val intro = if (isAudio) {
+        "Android uses the \"Audio\" permission to let VibeAmp read the live music beat from Spotify, YouTube Music, Apple Music, and Tidal."
+    } else {
+        "Android places active music players inside \"Notification Access\" so VibeAmp can display song titles, album art, synced lyrics, and play/skip buttons."
+    }
+    val bullets = if (isAudio) {
+        listOf(
+            "Zero recording — VibeAmp never records, saves, or stores any sound.",
+            "Zero microphone spying — only live frequency numbers (FFT) are read in memory to drive MilkDrop & Spectrum.",
+            "100% private & on-device — nothing is ever sent over the internet."
+        )
+    } else {
+        listOf(
+            "Zero message reading — VibeAmp completely ignores your texts, emails, chats, and personal alerts.",
+            "Media-only access — only active music sessions (Song, Artist, Cover Art, Play/Pause) are read.",
+            "100% private & on-device — zero personal data is ever collected, logged, or uploaded."
+        )
+    }
+    val ctaLabel = if (isAudio) "Continue" else "Open Media Access"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFA11111C),
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        shape = RoundedCornerShape(22.dp),
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x2400E676))
+                    .border(1.dp, Color(0x8800E676), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = "Privacy Guarantee",
+                    tint = Color(0xFF00E676),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = intro,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.5.sp,
+                    color = Color.White.copy(alpha = 0.80f)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(0.75.dp, Color(0x4400E676), RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "PRIVACY GUARANTEE",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.2.sp,
+                        color = Color(0xFF00E676)
+                    )
+                    bullets.forEach { b ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF00E676),
+                                modifier = Modifier.padding(top = 2.dp).size(14.dp)
+                            )
+                            Text(
+                                text = b,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = Color.White.copy(alpha = 0.90f)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Not Now", color = Color.White.copy(alpha = 0.65f), fontWeight = FontWeight.SemiBold)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onContinue,
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                shape = CircleShape
+            ) {
+                Text(ctaLabel, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }

@@ -21,6 +21,7 @@ import com.vibeamp.android.model.SmartLightConfig
 import com.vibeamp.android.model.ThemePaletteMode
 import com.vibeamp.android.model.VisualizerMode
 import com.vibeamp.android.model.VuStyle
+import com.vibeamp.android.visualizers.MilkDropCommand
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class ActiveSheet { NONE, EQ, PLAYER, LYRICS, VIBE_LOG, SETTINGS, PRESETS }
+
+enum class PermissionDialogType { NONE, AUDIO, MEDIA_ACCESS }
 
 data class VibeUiState(
     val layoutMode: LayoutMode = LayoutMode.IMMERSIVE,
@@ -48,6 +51,11 @@ data class VibeUiState(
     ),
     val currentPresetIndex: Int = 0,
     val favoritePresetIds: Set<String> = emptySet(),
+    val milkDropPresets: List<String> = emptyList(),
+    val currentMilkPresetName: String = "Flexi - alien fish pond",
+    val favoriteMilkPresets: Set<String> = emptySet(),
+    val milkCommandNonce: Long = 0L,
+    val pendingMilkCommand: MilkDropCommand? = null,
     val presetLocked: Boolean = false,
     val autoCycleSeconds: Int = 0, // 0, 60, 180, 600
     val deckSkin: DeckSkin = DeckSkin.OBSIDIAN,
@@ -57,9 +65,11 @@ data class VibeUiState(
     val hudVisible: Boolean = true,
     val keepScreenOn: Boolean = true,
     val activeSheet: ActiveSheet = ActiveSheet.NONE,
+    val pendingPermissionDialog: PermissionDialogType = PermissionDialogType.NONE,
     val hasAudioPermission: Boolean = false,
     val hasNotificationAccess: Boolean = false,
     val lyrics: List<LyricLine> = emptyList(),
+    val lyricsLoading: Boolean = false,
     val currentPositionMs: Long = 0L,
     val dockStageWeight: Float = 0.56f,
     val toastMessage: String? = null
@@ -71,6 +81,7 @@ data class VibeUiState(
 class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app: VibeAmpApp = application as VibeAmpApp
+    private val milkPrefs = application.getSharedPreferences("vibeamp_milk_prefs", android.content.Context.MODE_PRIVATE)
 
     val audioFrame = app.audioCaptureEngine.audioFrame
     val captureSource = app.audioCaptureEngine.captureSource
@@ -80,7 +91,11 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     val vibeLog = app.vibeLogRepository.snapshot
     val smartLightConfig = app.smartLightsBridge.config
 
-    private val _ui = MutableStateFlow(VibeUiState())
+    private val _ui = MutableStateFlow(
+        VibeUiState(
+            favoriteMilkPresets = milkPrefs.getStringSet("fav_presets", emptySet())?.toSet() ?: emptySet()
+        )
+    )
     val ui: StateFlow<VibeUiState> = _ui.asStateFlow()
 
     private var autoCycleJob: Job? = null
@@ -92,6 +107,37 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         startPositionAndLogTicker()
         observeTrackForLyrics()
         observeAudioForLightsAndAutoVibe()
+    }
+
+    fun showPermissionDialog(type: PermissionDialogType) {
+        _ui.update { it.copy(pendingPermissionDialog = type) }
+    }
+
+    fun dismissPermissionDialog() {
+        _ui.update { it.copy(pendingPermissionDialog = PermissionDialogType.NONE) }
+    }
+
+    fun onMilkPresetsReady(presets: List<String>, initialName: String) {
+        _ui.update { st ->
+            st.copy(
+                milkDropPresets = presets,
+                currentMilkPresetName = if (initialName.isNotBlank()) initialName else st.currentMilkPresetName
+            )
+        }
+    }
+
+    fun onMilkPresetChanged(name: String) {
+        if (name.isBlank()) return
+        _ui.update { it.copy(currentMilkPresetName = name) }
+    }
+
+    private fun dispatchMilkCommand(cmd: MilkDropCommand) {
+        _ui.update { st ->
+            st.copy(
+                pendingMilkCommand = cmd,
+                milkCommandNonce = st.milkCommandNonce + 1L
+            )
+        }
     }
 
     fun refreshPermissions() {
@@ -139,10 +185,11 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     fun nextPreset() {
         val st = _ui.value
         if (st.visualizerMode == VisualizerMode.PLASMA_ORGANIC) {
-            if (st.presetLocked) return
-            val next = (st.currentPresetIndex + 1) % PlasmaPresets.ALL.size
-            _ui.update { it.copy(currentPresetIndex = next) }
-            showToast(PlasmaPresets.ALL[next].name)
+            if (st.presetLocked) {
+                showToast("Preset Locked")
+                return
+            }
+            dispatchMilkCommand(MilkDropCommand.Next)
         } else {
             val modes = st.enabledVisualizers
             val idx = (modes.indexOf(st.visualizerMode) + 1) % modes.size
@@ -153,10 +200,11 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     fun prevPreset() {
         val st = _ui.value
         if (st.visualizerMode == VisualizerMode.PLASMA_ORGANIC) {
-            if (st.presetLocked) return
-            val prev = (st.currentPresetIndex - 1 + PlasmaPresets.ALL.size) % PlasmaPresets.ALL.size
-            _ui.update { it.copy(currentPresetIndex = prev) }
-            showToast(PlasmaPresets.ALL[prev].name)
+            if (st.presetLocked) {
+                showToast("Preset Locked")
+                return
+            }
+            dispatchMilkCommand(MilkDropCommand.Prev)
         } else {
             val modes = st.enabledVisualizers
             val idx = (modes.indexOf(st.visualizerMode) - 1 + modes.size) % modes.size
@@ -165,26 +213,38 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun randomPreset() {
-        if (_ui.value.presetLocked) return
-        val next = (0 until PlasmaPresets.ALL.size).filter { it != _ui.value.currentPresetIndex }.randomOrNull() ?: 0
-        _ui.update { it.copy(currentPresetIndex = next) }
-        showToast("Random: ${PlasmaPresets.ALL[next].name}")
+        if (_ui.value.presetLocked) {
+            showToast("Preset Locked")
+            return
+        }
+        dispatchMilkCommand(MilkDropCommand.Random)
     }
 
-    fun selectPresetIndex(index: Int) {
-        if (index in PlasmaPresets.ALL.indices) {
-            _ui.update { it.copy(currentPresetIndex = index, visualizerMode = VisualizerMode.PLASMA_ORGANIC, activeSheet = ActiveSheet.NONE) }
+    fun selectMilkPresetByName(name: String) {
+        _ui.update { st ->
+            st.copy(
+                visualizerMode = VisualizerMode.PLASMA_ORGANIC,
+                currentMilkPresetName = name,
+                activeSheet = ActiveSheet.NONE,
+                pendingMilkCommand = MilkDropCommand.LoadByName(name),
+                milkCommandNonce = st.milkCommandNonce + 1L
+            )
+        }
+    }
+
+    fun toggleFavoriteMilkPreset(name: String) {
+        if (name.isBlank()) return
+        _ui.update { st ->
+            val favs = st.favoriteMilkPresets.toMutableSet()
+            val added = if (name in favs) { favs.remove(name); false } else { favs.add(name); true }
+            milkPrefs.edit().putStringSet("fav_presets", favs).apply()
+            showToast(if (added) "Favorited $name" else "Removed from Favorites")
+            st.copy(favoriteMilkPresets = favs)
         }
     }
 
     fun toggleFavoriteCurrentPreset() {
-        val id = _ui.value.currentPreset.id
-        _ui.update { st ->
-            val favs = st.favoritePresetIds.toMutableSet()
-            val added = if (id in favs) { favs.remove(id); false } else { favs.add(id); true }
-            showToast(if (added) "Favorited ${st.currentPreset.name}" else "Removed from Favorites")
-            st.copy(favoritePresetIds = favs)
-        }
+        toggleFavoriteMilkPreset(_ui.value.currentMilkPresetName)
     }
 
     fun togglePresetLock() {
@@ -359,8 +419,9 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                 val key = "${track.artist}|${track.title}"
                 if (key != lastLyricsKey && track.title.isNotBlank() && !track.title.startsWith("Waiting") && !track.isRadio) {
                     lastLyricsKey = key
+                    _ui.update { it.copy(lyrics = emptyList(), lyricsLoading = true) }
                     val lines = app.lyricsRepository.fetchLyrics(track.artist, track.title, track.album)
-                    _ui.update { it.copy(lyrics = lines) }
+                    _ui.update { it.copy(lyrics = lines, lyricsLoading = false) }
                 }
             }
         }

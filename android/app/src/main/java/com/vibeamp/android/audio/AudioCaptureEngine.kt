@@ -289,18 +289,18 @@ class AudioCaptureEngine(private val context: Context) {
             }
         }
 
-        // Compute bass, mid, treble
+        // Compute punchy bass, mid, treble (calibrated for Android Visualizer normalized FFT)
         var bassSum = 0f
         for (i in 1..7) bassSum += mags[i]
-        val rawBass = ((bassSum / 7f) * 1.45f).coerceIn(0f, 1f)
+        val rawBass = ((bassSum / 7f) * 2.25f).coerceIn(0f, 1f)
 
         var midSum = 0f
         for (i in 8..42) midSum += mags[i]
-        val rawMid = ((midSum / 35f) * 1.8f).coerceIn(0f, 1f)
+        val rawMid = ((midSum / 35f) * 2.65f).coerceIn(0f, 1f)
 
         var trebSum = 0f
         for (i in 43..150) trebSum += mags[i]
-        val rawTreble = ((trebSum / 108f) * 2.4f).coerceIn(0f, 1f)
+        val rawTreble = ((trebSum / 108f) * 3.4f).coerceIn(0f, 1f)
 
         // Waveform & RMS
         var sqSumL = 0f
@@ -337,6 +337,12 @@ class AudioCaptureEngine(private val context: Context) {
         }
 
         val sr = try { (viz.samplingRate / 1000).coerceAtLeast(44100) } catch (_: Exception) { 48000 }
+        // Apply inputGain cleanly to the 1024-byte waveform fed into MilkDrop 2 Butterchurn
+        val milkWave = ByteArray(1024)
+        for (i in 0 until 1024) {
+            val centered = ((rawWave[i].toInt() and 0xFF) - 128) * gain * 1.35f
+            milkWave[i] = (128 + centered.toInt()).coerceIn(0, 255).toByte()
+        }
         return buildSmoothedFrame(
             dt = dt,
             now = now,
@@ -348,6 +354,7 @@ class AudioCaptureEngine(private val context: Context) {
             silent = silent,
             bands = bandsCopy,
             wave = waveOut.copyOf(),
+            rawWave1024 = milkWave,
             sampleRate = sr,
             engineLabel = "AudioFlinger Mix"
         )
@@ -363,6 +370,11 @@ class AudioCaptureEngine(private val context: Context) {
         var sqSum = 0f
         var diffSum = 0f
         val step = max(1, read / WAVE_POINTS)
+        val milkWave = ByteArray(1024)
+        for (i in 0 until 1024) {
+            val s = micBuffer[i % read] / 32768f * inputGain * 2.4f
+            milkWave[i] = (128 + (s * 127f).toInt()).coerceIn(0, 255).toByte()
+        }
         for (i in 0 until WAVE_POINTS) {
             val idx = (i * step).coerceAtMost(read - 1)
             val norm = (micBuffer[idx] / 32768f) * inputGain * 2.2f
@@ -372,9 +384,9 @@ class AudioCaptureEngine(private val context: Context) {
         }
         val rms = sqrt(sqSum / WAVE_POINTS).coerceIn(0f, 1f)
         val zcr = (diffSum / WAVE_POINTS).coerceIn(0f, 1f)
-        val rawBass = (rms * 1.6f * (1f - zcr * 0.4f)).coerceIn(0f, 1f)
-        val rawMid = (rms * 1.3f).coerceIn(0f, 1f)
-        val rawTreble = (rms * zcr * 2.5f).coerceIn(0f, 1f)
+        val rawBass = (rms * 1.9f * (1f - zcr * 0.4f)).coerceIn(0f, 1f)
+        val rawMid = (rms * 1.6f).coerceIn(0f, 1f)
+        val rawTreble = (rms * zcr * 2.8f).coerceIn(0f, 1f)
 
         val bandsCopy = FloatArray(NUM_BANDS)
         for (b in 0 until NUM_BANDS) {
@@ -396,6 +408,7 @@ class AudioCaptureEngine(private val context: Context) {
             silent = rms < 0.01f,
             bands = bandsCopy,
             wave = waveOut.copyOf(),
+            rawWave1024 = milkWave,
             sampleRate = 44100,
             engineLabel = "Ambient Mic"
         )
@@ -404,13 +417,13 @@ class AudioCaptureEngine(private val context: Context) {
     private fun sampleDemoSynth(dt: Float, now: Long, label: String): AudioFrame {
         val t = now * 0.001f
         val pulse = (0.5f + 0.5f * sin(t * 2.1f * Math.PI.toFloat())).pow(3f)
-        val rawBass = (0.16f + pulse * 0.34f).coerceIn(0f, 1f)
-        val rawMid = (0.14f + 0.14f * (0.5f + 0.5f * sin(t * 1.3f))).coerceIn(0f, 1f)
-        val rawTreble = (0.08f + 0.12f * (0.5f + 0.5f * cos(t * 2.7f))).coerceIn(0f, 1f)
+        val rawBass = (0.16f + pulse * 0.42f).coerceIn(0f, 1f)
+        val rawMid = (0.14f + 0.18f * (0.5f + 0.5f * sin(t * 1.3f))).coerceIn(0f, 1f)
+        val rawTreble = (0.08f + 0.15f * (0.5f + 0.5f * cos(t * 2.7f))).coerceIn(0f, 1f)
 
         val bandsCopy = FloatArray(NUM_BANDS)
         for (i in 0 until NUM_BANDS) {
-            val v = (0.14f + 0.22f * abs(sin(t * 1.8f + i * 0.32f)) * (1f - i * 0.02f) + pulse * 0.18f * (1f - i.toFloat() / NUM_BANDS))
+            val v = (0.14f + 0.22f * abs(sin(t * 1.8f + i * 0.32f)) * (1f - i * 0.02f) + pulse * 0.22f * (1f - i.toFloat() / NUM_BANDS))
                 .coerceIn(0.03f, 0.92f)
             smoothedBands[i] = v
             bandsCopy[i] = v
@@ -419,7 +432,13 @@ class AudioCaptureEngine(private val context: Context) {
         val wave = FloatArray(WAVE_POINTS)
         for (i in 0 until WAVE_POINTS) {
             val ph = (i.toFloat() / WAVE_POINTS) * 4f * Math.PI.toFloat()
-            wave[i] = (sin(ph + t * 3.2f) * cos(ph * 0.5f - t * 1.7f) * (0.28f + pulse * 0.28f))
+            wave[i] = (sin(ph + t * 3.2f) * cos(ph * 0.5f - t * 1.7f) * (0.28f + pulse * 0.32f))
+        }
+        val milkWave = ByteArray(1024)
+        for (i in 0 until 1024) {
+            val ph = (i.toFloat() / 1024f) * 8f * Math.PI.toFloat()
+            val s = sin(ph + t * 5.2f) * (0.35f + pulse * 0.45f)
+            milkWave[i] = (128 + (s * 110f).toInt()).coerceIn(0, 255).toByte()
         }
 
         return buildSmoothedFrame(
@@ -433,6 +452,7 @@ class AudioCaptureEngine(private val context: Context) {
             silent = label != "Demo Synth",
             bands = bandsCopy,
             wave = wave,
+            rawWave1024 = milkWave,
             sampleRate = 48000,
             engineLabel = label
         )
@@ -449,6 +469,7 @@ class AudioCaptureEngine(private val context: Context) {
         silent: Boolean,
         bands: FloatArray,
         wave: FloatArray,
+        rawWave1024: ByteArray,
         sampleRate: Int,
         engineLabel: String
     ): AudioFrame {
@@ -514,6 +535,7 @@ class AudioCaptureEngine(private val context: Context) {
             flowTime = flowTime,
             bands24 = bands,
             waveform = wave,
+            rawWave1024 = rawWave1024,
             sampleRateHz = sampleRate,
             activeEngineLabel = engineLabel
         )

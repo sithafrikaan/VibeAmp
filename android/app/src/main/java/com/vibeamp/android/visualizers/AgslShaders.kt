@@ -159,20 +159,21 @@ float fbm(float2 p) {
 
 float fluidHeight(float2 uv, float ft, float2 touch) {
     float distC = length(uv);
-    float ripple = sin(distC * 9.0 - ft * 2.5) * exp(-distC * 1.6) * (0.06 + uBass * 0.16);
+    // Dramatic bass shockwave ripples expanding radially on kicks!
+    float ripple = sin(distC * 11.0 - ft * 4.2) * exp(-distC * 1.25) * (0.04 + uBass * 0.42);
     float distM = length(uv - touch);
-    float touchWell = exp(-distM * 3.8) * 0.18;
+    float touchWell = exp(-distM * 3.8) * 0.22;
 
-    float2 p = uv * 1.55;
+    float2 p = uv * (1.55 - uBass * 0.16);
     float2 q = float2(
-        fbm(p + float2(ft * 0.18, -ft * 0.14)),
-        fbm(p + float2(-ft * 0.15, ft * 0.20) + float2(4.1, 1.9))
+        fbm(p + float2(ft * 0.22, -ft * 0.16)),
+        fbm(p + float2(-ft * 0.18, ft * 0.24) + float2(4.1, 1.9))
     );
     float2 w = float2(
-        fbm(p + 1.85 * q + float2(ft * 0.12, ft * 0.09) + float2(1.7, 9.2)),
-        fbm(p + 1.85 * q + float2(-ft * 0.11, ft * 0.13) + float2(8.3, 2.8))
+        fbm(p + (1.75 + uBass * 0.65) * q + float2(ft * 0.14, ft * 0.11) + float2(1.7, 9.2)),
+        fbm(p + (1.75 + uMid * 0.55) * q + float2(-ft * 0.13, ft * 0.15) + float2(8.3, 2.8))
     );
-    return fbm(p + 1.75 * w) + ripple + touchWell;
+    return fbm(p + (1.65 + uBass * 0.45) * w) + ripple + touchWell;
 }
 
 float3 acesTone(float3 x) {
@@ -189,30 +190,33 @@ half4 main(float2 fragCoord) {
     float hC = fluidHeight(uv, ft, touch);
     float hX = fluidHeight(uv + float2(eps, 0.0), ft, touch);
     float hY = fluidHeight(uv + float2(0.0, eps), ft, touch);
-    float3 N = normalize(float3((hC - hX) * 14.0, (hC - hY) * 14.0, 1.0));
+    float3 N = normalize(float3((hC - hX) * (13.0 + uBass * 7.0), (hC - hY) * (13.0 + uBass * 7.0), 1.0));
     float3 V = float3(0.0, 0.0, 1.0);
 
-    float3 L1 = normalize(float3(cos(ft * 0.25) * 0.85, sin(ft * 0.20) * 0.75, 0.65));
-    float3 L2 = normalize(float3(-sin(ft * 0.19) * 0.85, cos(ft * 0.23) * 0.75, 0.55));
+    float3 L1 = normalize(float3(cos(ft * 0.30) * 0.85, sin(ft * 0.24) * 0.75, 0.65));
+    float3 L2 = normalize(float3(-sin(ft * 0.22) * 0.85, cos(ft * 0.28) * 0.75, 0.55));
     float3 H1 = normalize(L1 + V);
     float3 H2 = normalize(L2 + V);
 
     float diff1 = max(dot(N, L1), 0.0);
     float diff2 = max(dot(N, L2), 0.0);
-    float spec1 = pow(max(dot(N, H1), 0.0), 28.0);
-    float spec2 = pow(max(dot(N, H2), 0.0), 22.0);
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+    float spec1 = pow(max(dot(N, H1), 0.0), 24.0);
+    float spec2 = pow(max(dot(N, H2), 0.0), 18.0);
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5);
 
-    float crest = smoothstep(0.54, 0.84, hC);
-    float vein = exp(-abs(hC - 0.66) * 24.0);
+    float crest = smoothstep(0.50, 0.84, hC);
+    float vein = exp(-abs(hC - 0.65) * 20.0);
+    // Expanding glowing bass energy ring around center
+    float ring = exp(-abs(length(uv) - (0.22 + uBass * 0.24)) * 18.0) * uBass;
 
-    float3 col = float3(0.012, 0.014, 0.026);
-    col += uColorA * diff1 * crest * (0.48 + uBass * 0.35);
-    col += uColorB * diff2 * smoothstep(0.42, 0.78, hC) * (0.42 + uMid * 0.28);
-    col += mix(uColorA, uColorC, 0.45) * fresnel * (0.72 + uBass * 0.48);
-    col += uColorB * vein * (0.44 + uMid * 0.38);
-    col += mix(uColorC, float3(1.0), 0.38) * spec1 * (0.58 + uTreble * 0.60);
-    col += mix(uColorA, float3(1.0), 0.25) * spec2 * (0.42 + uBass * 0.40);
+    float3 col = float3(0.010, 0.012, 0.022);
+    col += uColorA * diff1 * crest * (0.36 + uBass * 0.85);
+    col += uColorB * diff2 * smoothstep(0.40, 0.78, hC) * (0.30 + uMid * 0.70);
+    col += mix(uColorA, uColorC, 0.45) * fresnel * (0.55 + uBass * 0.95);
+    col += uColorB * vein * (0.35 + uMid * 0.75);
+    col += mix(uColorC, float3(1.0), 0.42) * spec1 * (0.45 + uTreble * 1.15);
+    col += mix(uColorA, float3(1.0), 0.28) * spec2 * (0.32 + uBass * 0.85);
+    col += mix(uColorC, uColorA, 0.5) * ring * 0.55;
 
     float vig = 1.0 - smoothstep(0.45, 1.38, length(uv));
     col *= (0.35 + 0.65 * vig);
@@ -266,9 +270,9 @@ half4 main(float2 fragCoord) {
         }
 
         float2 sunPos = float2(0.0, horizon + 0.17);
-        float sunR = 0.18 * (1.0 + uBass * 0.14);
+        float sunR = 0.18 * (1.0 + uBass * 0.24);
         float dSun = length(uv - sunPos);
-        col += mix(cSec, cVib, 0.5) * exp(-dSun * 4.4) * (0.58 + uBass * 0.45);
+        col += mix(cSec, cVib, 0.5) * exp(-dSun * 4.2) * (0.58 + uBass * 0.85);
 
         if (dSun < sunR) {
             float sunGrad = clamp((uv.y - (sunPos.y - sunR)) / (sunR * 2.0), 0.0, 1.0);
@@ -282,14 +286,14 @@ half4 main(float2 fragCoord) {
         float mX = abs(uv.x);
         if (mX > 0.06) {
             float mH = (sin(mX * 10.0) * 0.045 + cos(mX * 22.0 + uFlowTime * 0.5) * 0.022 + 0.055) * smoothstep(0.06, 0.28, mX)
-                + (uBass * 0.07 + uMid * 0.05) * smoothstep(0.06, 0.32, mX);
+                + (uBass * 0.13 + uMid * 0.08) * smoothstep(0.06, 0.30, mX);
             float ridge = horizon + mH;
             if (uv.y < ridge) {
                 float distEdge = ridge - uv.y;
-                float wire = exp(-distEdge * 135.0);
-                col = float3(0.03, 0.008, 0.07) + cSec * wire * (1.4 + uBass * 1.0);
+                float wire = exp(-distEdge * 125.0);
+                col = float3(0.03, 0.008, 0.07) + cSec * wire * (1.4 + uBass * 1.45);
                 float rib = smoothstep(0.92, 1.0, abs(sin(uv.x * 48.0)));
-                col += cPri * rib * 0.14 * smoothstep(0.14, 0.0, distEdge);
+                col += cPri * rib * (0.14 + uTreble * 0.25) * smoothstep(0.14, 0.0, distEdge);
             }
         }
     } else {
@@ -307,15 +311,15 @@ half4 main(float2 fragCoord) {
         float roadMask = smoothstep(0.45, 0.12, abs(x));
         float3 gridCol = mix(cPri, cSec, roadMask * 0.85);
         col = float3(0.015, 0.004, 0.035);
-        col += gridCol * max(lineX, lineZ) * fog * (1.05 + uBass * 0.65);
+        col += gridCol * max(lineX, lineZ) * fog * (1.05 + uBass * 1.15 + uMid * 0.45);
 
         float shimmer = 0.85 + 0.15 * sin(z * 4.0 - uFlowTime * 9.0);
         float refl = exp(-abs(uv.x) * (6.0 + py * 14.0)) * exp(-py * 3.0) * shimmer;
-        col += mix(cSec, cVib, 0.45) * refl * (0.55 + uBass * 0.5);
+        col += mix(cSec, cVib, 0.45) * refl * (0.55 + uBass * 0.85);
     }
 
-    float hGlow = exp(-abs(uv.y - horizon) * 68.0);
-    col += mix(cSec, float3(1.0), 0.50) * hGlow * (0.9 + uBass * 0.55);
+    float hGlow = exp(-abs(uv.y - horizon) * 64.0);
+    col += mix(cSec, float3(1.0), 0.50) * hGlow * (0.9 + uBass * 1.05);
     col *= 1.0 - dot(uv * 0.65, uv * 0.65);
 
     return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
@@ -358,7 +362,7 @@ half4 main(float2 fragCoord) {
     float a = atan(uv.y, uv.x);
     float ft = uFlowTime;
 
-    float horizonR = 0.145 * (1.0 + uBass * 0.12);
+    float horizonR = 0.145 * (1.0 + uBass * 0.22);
     float lens = horizonR / max(r, 0.04);
     float2 lensedUv = uv * (1.0 - 0.22 * lens * lens);
 
@@ -375,7 +379,7 @@ half4 main(float2 fragCoord) {
         if (rnd > 0.64) {
             float2 offset = float2(hash21(cell + 3.1) - 0.5, hash21(cell + 8.7) - 0.5) * 0.52;
             float d = length(f - offset);
-            float spark = smoothstep(0.15, 0.01, d) * (0.45 + uMid * 0.75 + uBass * 0.45);
+            float spark = smoothstep(0.16, 0.01, d) * (0.45 + uMid * 1.15 + uBass * 0.75);
             float3 pCol = mix(uColorA, uColorC, fract(rnd * 13.7));
             if (layer > 2.0) pCol = mix(pCol, uColorB, 0.5);
             col += pCol * spark * smoothstep(horizonR * 0.9, horizonR * 2.6, r);
@@ -387,15 +391,15 @@ half4 main(float2 fragCoord) {
     float dr = length(diskUv);
     float da = atan(diskUv.y, diskUv.x);
     float bands = 0.55 + 0.45 * sin(dr * 34.0 - ft * 6.5 + da * 3.0);
-    float diskGlow = exp(-abs(dr - (0.34 + uBass * 0.04)) * 10.5) * bands * (0.85 + uMid * 0.75 + uBass * 0.55);
-    col += mix(uColorA, uColorC, clamp(uMid + 0.25, 0.0, 1.0)) * diskGlow * 1.15;
+    float diskGlow = exp(-abs(dr - (0.33 + uBass * 0.07)) * 9.5) * bands * (0.85 + uMid * 1.10 + uBass * 0.95);
+    col += mix(uColorA, uColorC, clamp(uMid + 0.25, 0.0, 1.0)) * diskGlow * 1.2;
 
-    float photonRing = exp(-abs(r - horizonR * 1.08) * 58.0) * (1.05 + uBass * 1.05 + uTreble * 0.45);
+    float photonRing = exp(-abs(r - horizonR * 1.08) * 52.0) * (1.05 + uBass * 1.65 + uTreble * 0.85);
     col += mix(uColorC, float3(1.0), 0.55) * photonRing;
 
     float coreMask = smoothstep(horizonR * 0.92, horizonR * 1.06, r);
     col *= coreMask;
-    col += uColorB * exp(-r * 3.6) * (0.12 + uBass * 0.22) * coreMask;
+    col += uColorB * exp(-r * 3.4) * (0.12 + uBass * 0.42) * coreMask;
 
     return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
 }

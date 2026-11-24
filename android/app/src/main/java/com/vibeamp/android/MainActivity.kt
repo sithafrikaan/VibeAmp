@@ -78,10 +78,7 @@ class MainActivity : ComponentActivity() {
                     isInPipMode = inPipState.value,
                     onRequestAudioPermission = {
                         permissionLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.RECORD_AUDIO,
-                                Manifest.permission.POST_NOTIFICATIONS
-                            )
+                            arrayOf(Manifest.permission.RECORD_AUDIO)
                         )
                     },
                     onOpenNotificationAccess = {
@@ -104,7 +101,7 @@ class MainActivity : ComponentActivity() {
                             try {
                                 startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
                             } catch (_: Exception) {
-                                viewModel.showToast("Open Wallpaper settings to select VibeAmp NEON")
+                                viewModel.showToast("Open Wallpaper settings to select VibeAmp")
                             }
                         }
                     },

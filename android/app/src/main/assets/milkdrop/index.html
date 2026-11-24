@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body, #milk-canvas {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #07070b;
+      display: block;
+      touch-action: none;
+    }
+  </style>
+  <script src="butterchurn.min.js"></script>
+  <script src="butterchurnPresets.min.js"></script>
+  <script src="butterchurnPresetsExtra.min.js"></script>
+</head>
+<body>
+  <canvas id="milk-canvas"></canvas>
+  <script>
+    (function () {
+      const canvas = document.getElementById('milk-canvas');
+      let visualizer = null;
+      let presets = {};
+      let presetKeys = [];
+      let currentIndex = 0;
+      let isPaused = false;
+      let blendTime = 2.4;
+
+      // Live 1024-byte PCM buffers injected directly from Kotlin Visualizer(0) (Spotify / YTM / Apple / Tidal)
+      const waveMono = new Uint8Array(1024);
+      const waveL = new Uint8Array(1024);
+      const waveR = new Uint8Array(1024);
+      waveMono.fill(128);
+      waveL.fill(128);
+      waveR.fill(128);
+
+      let lastNativePushMs = 0;
+
+      // Zero-latency mock AudioContext shim — feeds real Android AudioFlinger PCM straight into Butterchurn!
+      function makeAnalyser(buf) {
+        return {
+          fftSize: 1024,
+          smoothingTimeConstant: 0,
+          connect: function () {},
+          disconnect: function () {},
+          getByteTimeDomainData: function (target) {
+            const len = Math.min(target.length, buf.length);
+            for (let i = 0; i < len; i++) target[i] = buf[i];
+          }
+        };
+      }
+
+      let analyserCount = 0;
+      const nativeAudioCtx = {
+        sampleRate: 48000,
+        createDelay: function () { return { connect: function () {}, disconnect: function () {} }; },
+        createChannelSplitter: function () { return { connect: function () {}, disconnect: function () {} }; },
+        createAnalyser: function () {
+          const idx = analyserCount++;
+          if (idx === 0) return makeAnalyser(waveMono);
+          if (idx === 1) return makeAnalyser(waveL);
+          return makeAnalyser(waveR);
+        }
+      };
+
+      // Fast Base64 -> Uint8Array decoder called at ~60Hz from Kotlin
+      window.pushNativeWave = function (b64) {
+        if (!b64) return;
+        try {
+          const bin = atob(b64);
+          const len = Math.min(1024, bin.length);
+          for (let i = 0; i < len; i++) {
+            const v = bin.charCodeAt(i) & 255;
+            waveMono[i] = v;
+            waveL[i] = v;
+            // Subtle 2-sample stereo phase offset so stereo MilkDrop waveforms shimmer naturally
+            waveR[i] = bin.charCodeAt((i + 2) % len) & 255;
+          }
+          lastNativePushMs = performance.now();
+        } catch (e) {}
+      };
+
+      function resize() {
+        if (!canvas) return;
+        // Cap DPR at 1.45 on QHD+ phone screens -> razor-sharp 1080p-1440p at silky 60fps & cool battery!
+        const dpr = Math.min(1.45, window.devicePixelRatio || 1);
+        const w = Math.max(240, Math.floor(window.innerWidth * dpr));
+        const h = Math.max(240, Math.floor(window.innerHeight * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+          if (visualizer) {
+            visualizer.setRendererSize(w, h);
+          }
+        }
+      }
+
+      function loadByIndex(idx, blend) {
+        if (!visualizer || presetKeys.length === 0) return;
+        currentIndex = ((idx % presetKeys.length) + presetKeys.length) % presetKeys.length;
+        const name = presetKeys[currentIndex];
+        try {
+          visualizer.loadPreset(presets[name], blend !== undefined ? blend : blendTime);
+          if (window.AndroidMilkBridge && window.AndroidMilkBridge.onPresetChanged) {
+            window.AndroidMilkBridge.onPresetChanged(name);
+          }
+        } catch (e) {}
+      }
+
+      window.vibeMilk = {
+        loadPresetByName: function (name, blend) {
+          const idx = presetKeys.indexOf(name);
+          if (idx >= 0) loadByIndex(idx, blend !== undefined ? blend : blendTime);
+        },
+        nextPreset: function () { loadByIndex(currentIndex + 1, blendTime); },
+        prevPreset: function () { loadByIndex(currentIndex - 1, blendTime); },
+        randomPreset: function () {
+          if (presetKeys.length <= 1) return;
+          let r = Math.floor(Math.random() * presetKeys.length);
+          if (r === currentIndex) r = (r + 1) % presetKeys.length;
+          loadByIndex(r, blendTime);
+        },
+        setPaused: function (p) { isPaused = !!p; }
+      };
+
+      function init() {
+        const bc = (window.butterchurn && window.butterchurn.default) ? window.butterchurn.default : window.butterchurn;
+        if (!bc || typeof bc.createVisualizer !== 'function') return;
+
+        if (window.butterchurnPresets) {
+          const bp = window.butterchurnPresets.getPresets ? window.butterchurnPresets : window.butterchurnPresets.default;
+          if (bp && bp.getPresets) Object.assign(presets, bp.getPresets());
+        }
+        if (window.butterchurnPresetsExtra) {
+          const bpe = window.butterchurnPresetsExtra.getPresets ? window.butterchurnPresetsExtra : window.butterchurnPresetsExtra.default;
+          if (bpe && bpe.getPresets) Object.assign(presets, bpe.getPresets());
+        }
+
+        presetKeys = Object.keys(presets);
+        resize();
+
+        visualizer = bc.createVisualizer(nativeAudioCtx, canvas, {
+          width: canvas.width,
+          height: canvas.height,
+          pixelRatio: 1,
+          textureRatio: 1
+        });
+
+        // Start on Flexi - alien fish pond if available, else first preset
+        let startIdx = presetKeys.findIndex(k => k.toLowerCase().includes('alien fish pond'));
+        if (startIdx < 0) startIdx = Math.floor(Math.random() * Math.max(1, presetKeys.length));
+        loadByIndex(startIdx, 0.0);
+
+        if (window.AndroidMilkBridge && window.AndroidMilkBridge.onPresetsReady) {
+          window.AndroidMilkBridge.onPresetsReady(JSON.stringify(presetKeys), presetKeys[currentIndex] || '');
+        }
+
+        window.addEventListener('resize', resize);
+
+        function loop(now) {
+          requestAnimationFrame(loop);
+          if (isPaused || !visualizer) return;
+          // Gentle ambient wave if no native audio has arrived for >1.5s
+          if (now - lastNativePushMs > 1500) {
+            const t = now * 0.002;
+            for (let i = 0; i < 1024; i++) {
+              const s = Math.sin(i * 0.05 + t) * Math.cos(i * 0.015 - t * 0.7) * 28;
+              const b = Math.max(0, Math.min(255, 128 + s)) | 0;
+              waveMono[i] = b; waveL[i] = b; waveR[i] = b;
+            }
+          }
+          try { visualizer.render(); } catch (e) {}
+        }
+        requestAnimationFrame(loop);
+      }
+
+      // Also load bespoke Antigravity preset if fetched cleanly
+      fetch('antigravity_singularity.json')
+        .then(r => r.ok ? r.json() : null)
+        .then(obj => {
+          if (obj) presets['Antigravity - Cybernetic Singularity'] = obj;
+        })
+        .catch(() => {})
+        .finally(init);
+    })();
+  </script>
+</body>
+</html>

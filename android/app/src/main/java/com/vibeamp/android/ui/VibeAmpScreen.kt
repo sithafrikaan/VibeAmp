@@ -99,7 +99,13 @@ fun VibeAmpRootScreen(
                 track = track,
                 preset = ui.currentPreset,
                 lyrics = ui.lyrics,
+                lyricsLoading = ui.lyricsLoading,
                 currentPositionMs = ui.currentPositionMs,
+                isImmersive = true,
+                milkCommandNonce = ui.milkCommandNonce,
+                pendingMilkCommand = ui.pendingMilkCommand,
+                onMilkPresetsReady = viewModel::onMilkPresetsReady,
+                onMilkPresetChanged = viewModel::onMilkPresetChanged,
                 onTapStage = { viewModel.toggleHudVisible() },
                 onDoubleTapStage = { viewModel.toggleFavoriteCurrentPreset() },
                 onSwipeNext = { viewModel.nextPreset() },
@@ -108,7 +114,7 @@ fun VibeAmpRootScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Floating Top Header & MilkFlow Preset Capsule
+            // Floating Top Header & MilkDrop 2 Preset Capsule
             AnimatedVisibility(
                 visible = ui.hudVisible,
                 enter = fadeIn() + slideInVertically { -it / 2 },
@@ -132,8 +138,8 @@ fun VibeAmpRootScreen(
 
                     if (ui.visualizerMode == VisualizerMode.PLASMA_ORGANIC) {
                         PresetOverlayHud(
-                            preset = ui.currentPreset,
-                            isFavorite = ui.currentPreset.id in ui.favoritePresetIds,
+                            presetName = ui.currentMilkPresetName,
+                            isFavorite = ui.currentMilkPresetName in ui.favoriteMilkPresets,
                             isLocked = ui.presetLocked,
                             autoCycleSeconds = ui.autoCycleSeconds,
                             onOpenPresets = { viewModel.setActiveSheet(ActiveSheet.PRESETS) },
@@ -146,14 +152,14 @@ fun VibeAmpRootScreen(
                         )
                     }
 
-                    // Gentle 1-tap onboarding pill if Media Access or Audio Permission isn't enabled yet
+                    // Gentle 1-tap onboarding pill that explains privacy clearly before launching Android's prompt
                     if (!ui.hasAudioPermission || !ui.hasNotificationAccess) {
                         PermissionBannerPill(
                             hasAudio = ui.hasAudioPermission,
                             hasNotif = ui.hasNotificationAccess,
                             accent = palette.primary,
-                            onGrantAudio = onRequestAudioPermission,
-                            onGrantNotif = onOpenNotificationAccess
+                            onGrantAudio = { viewModel.showPermissionDialog(PermissionDialogType.AUDIO) },
+                            onGrantNotif = { viewModel.showPermissionDialog(PermissionDialogType.MEDIA_ACCESS) }
                         )
                     }
                 }
@@ -221,7 +227,13 @@ fun VibeAmpRootScreen(
                                 track = track,
                                 preset = ui.currentPreset,
                                 lyrics = ui.lyrics,
+                                lyricsLoading = ui.lyricsLoading,
                                 currentPositionMs = ui.currentPositionMs,
+                                isImmersive = false,
+                                milkCommandNonce = ui.milkCommandNonce,
+                                pendingMilkCommand = ui.pendingMilkCommand,
+                                onMilkPresetsReady = viewModel::onMilkPresetsReady,
+                                onMilkPresetChanged = viewModel::onMilkPresetChanged,
                                 onTapStage = {},
                                 onDoubleTapStage = { viewModel.toggleFavoriteCurrentPreset() },
                                 onSwipeNext = { viewModel.nextPreset() },
@@ -260,7 +272,13 @@ fun VibeAmpRootScreen(
                             track = track,
                             preset = ui.currentPreset,
                             lyrics = ui.lyrics,
+                            lyricsLoading = ui.lyricsLoading,
                             currentPositionMs = ui.currentPositionMs,
+                            isImmersive = false,
+                            milkCommandNonce = ui.milkCommandNonce,
+                            pendingMilkCommand = ui.pendingMilkCommand,
+                            onMilkPresetsReady = viewModel::onMilkPresetsReady,
+                            onMilkPresetChanged = viewModel::onMilkPresetChanged,
                             onTapStage = {},
                             onDoubleTapStage = { viewModel.toggleFavoriteCurrentPreset() },
                             onSwipeNext = { viewModel.nextPreset() },
@@ -269,8 +287,8 @@ fun VibeAmpRootScreen(
                         )
                         if (ui.visualizerMode == VisualizerMode.PLASMA_ORGANIC) {
                             PresetOverlayHud(
-                                preset = ui.currentPreset,
-                                isFavorite = ui.currentPreset.id in ui.favoritePresetIds,
+                                presetName = ui.currentMilkPresetName,
+                                isFavorite = ui.currentMilkPresetName in ui.favoriteMilkPresets,
                                 isLocked = ui.presetLocked,
                                 autoCycleSeconds = ui.autoCycleSeconds,
                                 onOpenPresets = { viewModel.setActiveSheet(ActiveSheet.PRESETS) },
@@ -375,21 +393,38 @@ fun VibeAmpRootScreen(
             onPickLocalFiles = onPickLocalFiles,
             onPlayStation = viewModel::playRadioStation,
             onReturnToSystemAudio = viewModel::stopLocalDeckAndReturnToSystem,
-            onSelectPresetIndex = viewModel::selectPresetIndex,
+            onSelectMilkPreset = viewModel::selectMilkPresetByName,
+            onToggleFavMilkPreset = viewModel::toggleFavoriteMilkPreset,
             onSetLayout = viewModel::setLayoutMode,
             onSetSkin = viewModel::setDeckSkin,
             onSetTheme = viewModel::setThemeMode,
             onToggleVisualizerEnabled = viewModel::toggleVisualizerEnabled,
             onSetAudioSource = viewModel::setAudioSource,
             onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
-            onRequestAudioPermission = onRequestAudioPermission,
-            onOpenNotificationAccess = onOpenNotificationAccess,
+            onRequestAudioPermission = { viewModel.showPermissionDialog(PermissionDialogType.AUDIO) },
+            onOpenNotificationAccess = { viewModel.showPermissionDialog(PermissionDialogType.MEDIA_ACCESS) },
             onOpenLiveWallpaperPicker = onOpenLiveWallpaperPicker,
             onOpenDreamSettings = onOpenDreamSettings,
             onEnterPipMode = onEnterPipMode,
             onUpdateSmartLights = viewModel::updateSmartLights,
             onTestSmartLights = viewModel::testSmartLights,
             onSeekMs = viewModel::seekTo
+        )
+
+        // Crystal-Clear Privacy Explanation Dialog BEFORE triggering Android's system permission prompt
+        PermissionPrivacyDialog(
+            type = ui.pendingPermissionDialog,
+            accent = palette.primary,
+            onDismiss = viewModel::dismissPermissionDialog,
+            onContinue = {
+                val type = ui.pendingPermissionDialog
+                viewModel.dismissPermissionDialog()
+                when (type) {
+                    PermissionDialogType.AUDIO -> onRequestAudioPermission()
+                    PermissionDialogType.MEDIA_ACCESS -> onOpenNotificationAccess()
+                    PermissionDialogType.NONE -> {}
+                }
+            }
         )
     }
 }
@@ -419,7 +454,7 @@ private fun PermissionBannerPill(
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Enable Audio Tap", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Text("Sync Live Beat", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
             }
         }
         if (!hasNotif) {
@@ -433,7 +468,7 @@ private fun PermissionBannerPill(
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Connect Spotify / YTM", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Text("Sync Song & Art", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -457,7 +492,13 @@ private fun PipGhostMiniBar(
             track = track,
             preset = ui.currentPreset,
             lyrics = emptyList(),
+            lyricsLoading = false,
             currentPositionMs = 0L,
+            isImmersive = false,
+            milkCommandNonce = ui.milkCommandNonce,
+            pendingMilkCommand = ui.pendingMilkCommand,
+            onMilkPresetsReady = { _, _ -> },
+            onMilkPresetChanged = {},
             onTapStage = {},
             onDoubleTapStage = {},
             onSwipeNext = {},

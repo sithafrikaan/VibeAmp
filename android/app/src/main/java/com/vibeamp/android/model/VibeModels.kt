@@ -9,10 +9,10 @@ enum class LayoutMode(val label: String) {
 }
 
 enum class VisualizerMode(val label: String, val fullName: String, val isAgsl: Boolean) {
-    PLASMA_ORGANIC("MilkFlow", "Organic MilkFlow Shader", true),
-    OBSIDIAN_FLUID("Fluid", "Obsidian Ferrofluid", true),
-    OUTRUN_3D("Outrun 3D", "NEON Outrun 3D Horizon", true),
-    SINGULARITY_3D("Singularity", "Cybernetic Singularity 3D", true),
+    PLASMA_ORGANIC("MilkDrop", "MilkDrop 2 (500+ Winamp Presets)", false),
+    OBSIDIAN_FLUID("Fluid", "Obsidian Ferrofluid (AGSL)", true),
+    OUTRUN_3D("Outrun 3D", "NEON Outrun 3D Horizon (AGSL)", true),
+    SINGULARITY_3D("Singularity", "Cybernetic Singularity 3D (AGSL)", true),
     SPECTRUM_LED("Spectrum", "24-Band LED Spectrum", false),
     CRT_SCOPE("Scope", "Phosphor CRT Oscilloscope", false),
     PARTICLE_VORTEX("Particles", "Gravitational Particle Vortex", false),
@@ -159,6 +159,7 @@ data class AudioFrame(
     val flowTime: Float = 0f,
     val bands24: FloatArray = FloatArray(24),
     val waveform: FloatArray = FloatArray(128),
+    val rawWave1024: ByteArray = ByteArray(1024) { 128.toByte() },
     val sampleRateHz: Int = 48000,
     val activeEngineLabel: String = "AudioFlinger"
 )

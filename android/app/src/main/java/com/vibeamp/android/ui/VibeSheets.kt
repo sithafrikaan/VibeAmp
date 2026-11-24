@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,8 +33,10 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -105,7 +110,8 @@ fun VibeActiveBottomSheet(
     onPickLocalFiles: () -> Unit,
     onPlayStation: (RadioStation) -> Unit,
     onReturnToSystemAudio: () -> Unit,
-    onSelectPresetIndex: (Int) -> Unit,
+    onSelectMilkPreset: (String) -> Unit,
+    onToggleFavMilkPreset: (String) -> Unit,
     onSetLayout: (LayoutMode) -> Unit,
     onSetSkin: (DeckSkin) -> Unit,
     onSetTheme: (ThemePaletteMode) -> Unit,
@@ -131,74 +137,86 @@ fun VibeActiveBottomSheet(
         contentColor = Color.White,
         dragHandle = null
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            when (ui.activeSheet) {
-                ActiveSheet.EQ -> EqualizerSheetContent(
-                    eqState = eqState,
-                    audio = audio,
-                    palette = palette,
-                    onClose = onDismiss,
-                    onSetEnabled = onSetEqEnabled,
-                    onSetThreeBand = onSetEqThreeBand,
-                    onSetPreamp = onSetEqPreamp,
-                    onSetBand = onSetEqBand,
-                    onSetSimpleBand = onSetEqSimpleBand,
-                    onApplyPreset = onApplyEqPreset,
-                    onReset = onResetEq
-                )
-                ActiveSheet.PLAYER -> LocalPlayerSheetContent(
-                    palette = palette,
-                    onClose = onDismiss,
-                    onPickLocalFiles = onPickLocalFiles,
-                    onPlayStation = onPlayStation,
-                    onReturnToSystem = onReturnToSystemAudio
-                )
-                ActiveSheet.VIBE_LOG -> VibeLogSheetContent(
-                    log = vibeLog,
-                    palette = palette,
-                    onClose = onDismiss
-                )
-                ActiveSheet.PRESETS -> PresetsSheetContent(
+        if (ui.activeSheet == ActiveSheet.PRESETS) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.80f)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PresetsSheetContent(
                     ui = ui,
                     palette = palette,
                     onClose = onDismiss,
-                    onSelectPreset = onSelectPresetIndex
+                    onSelectPreset = onSelectMilkPreset,
+                    onToggleFav = onToggleFavMilkPreset
                 )
-                ActiveSheet.LYRICS -> LyricsSheetContent(
-                    ui = ui,
-                    palette = palette,
-                    onClose = onDismiss,
-                    onSeekMs = onSeekMs
-                )
-                ActiveSheet.SETTINGS -> SettingsSheetContent(
-                    ui = ui,
-                    palette = palette,
-                    captureSource = captureSource,
-                    lightConfig = lightConfig,
-                    onClose = onDismiss,
-                    onSetLayout = onSetLayout,
-                    onSetSkin = onSetSkin,
-                    onSetTheme = onSetTheme,
-                    onToggleVisualizerEnabled = onToggleVisualizerEnabled,
-                    onSetAudioSource = onSetAudioSource,
-                    onToggleKeepScreenOn = onToggleKeepScreenOn,
-                    onRequestAudioPermission = onRequestAudioPermission,
-                    onOpenNotificationAccess = onOpenNotificationAccess,
-                    onOpenLiveWallpaperPicker = onOpenLiveWallpaperPicker,
-                    onOpenDreamSettings = onOpenDreamSettings,
-                    onEnterPipMode = onEnterPipMode,
-                    onUpdateSmartLights = onUpdateSmartLights,
-                    onTestSmartLights = onTestSmartLights
-                )
-                ActiveSheet.NONE -> {}
             }
-            Spacer(Modifier.height(16.dp))
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (ui.activeSheet) {
+                    ActiveSheet.EQ -> EqualizerSheetContent(
+                        eqState = eqState,
+                        audio = audio,
+                        palette = palette,
+                        onClose = onDismiss,
+                        onSetEnabled = onSetEqEnabled,
+                        onSetThreeBand = onSetEqThreeBand,
+                        onSetPreamp = onSetEqPreamp,
+                        onSetBand = onSetEqBand,
+                        onSetSimpleBand = onSetEqSimpleBand,
+                        onApplyPreset = onApplyEqPreset,
+                        onReset = onResetEq
+                    )
+                    ActiveSheet.PLAYER -> LocalPlayerSheetContent(
+                        palette = palette,
+                        onClose = onDismiss,
+                        onPickLocalFiles = onPickLocalFiles,
+                        onPlayStation = onPlayStation,
+                        onReturnToSystem = onReturnToSystemAudio
+                    )
+                    ActiveSheet.VIBE_LOG -> VibeLogSheetContent(
+                        log = vibeLog,
+                        palette = palette,
+                        onClose = onDismiss
+                    )
+                    ActiveSheet.LYRICS -> LyricsSheetContent(
+                        ui = ui,
+                        palette = palette,
+                        onClose = onDismiss,
+                        onSeekMs = onSeekMs
+                    )
+                    ActiveSheet.SETTINGS -> SettingsSheetContent(
+                        ui = ui,
+                        palette = palette,
+                        captureSource = captureSource,
+                        lightConfig = lightConfig,
+                        onClose = onDismiss,
+                        onSetLayout = onSetLayout,
+                        onSetSkin = onSetSkin,
+                        onSetTheme = onSetTheme,
+                        onToggleVisualizerEnabled = onToggleVisualizerEnabled,
+                        onSetAudioSource = onSetAudioSource,
+                        onToggleKeepScreenOn = onToggleKeepScreenOn,
+                        onRequestAudioPermission = onRequestAudioPermission,
+                        onOpenNotificationAccess = onOpenNotificationAccess,
+                        onOpenLiveWallpaperPicker = onOpenLiveWallpaperPicker,
+                        onOpenDreamSettings = onOpenDreamSettings,
+                        onEnterPipMode = onEnterPipMode,
+                        onUpdateSmartLights = onUpdateSmartLights,
+                        onTestSmartLights = onTestSmartLights
+                    )
+                    ActiveSheet.PRESETS, ActiveSheet.NONE -> {}
+                }
+                Spacer(Modifier.height(16.dp))
+            }
         }
     }
 }
@@ -527,37 +545,116 @@ private fun StatCard(value: String, label: String, color: Color, modifier: Modif
 }
 
 @Composable
-private fun PresetsSheetContent(
+private fun ColumnScope.PresetsSheetContent(
     ui: VibeUiState,
     palette: VibePalette,
     onClose: () -> Unit,
-    onSelectPreset: (Int) -> Unit
+    onSelectPreset: (String) -> Unit,
+    onToggleFav: (String) -> Unit
 ) {
-    SheetHeader("MilkFlow AGSL Presets", badge = "${PlasmaPresets.ALL.size} GPU", onClose = onClose)
-    PlasmaPresets.ALL.forEachIndexed { idx, preset ->
-        val selected = idx == ui.currentPresetIndex && ui.visualizerMode == VisualizerMode.PLASMA_ORGANIC
-        val fav = preset.id in ui.favoritePresetIds
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (selected) palette.primary.copy(0.18f) else Color.White.copy(0.05f))
-                .border(0.75.dp, if (selected) palette.primary else Color.White.copy(0.08f), RoundedCornerShape(12.dp))
-                .clickable { onSelectPreset(idx) }
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(preset.name, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(preset.author, fontSize = 10.sp, color = Color.White.copy(0.55f))
+    var query by remember { mutableStateOf("") }
+    var favoritesOnly by remember { mutableStateOf(false) }
+
+    val allPresets = ui.milkDropPresets
+    val filtered = remember(allPresets, ui.favoriteMilkPresets, query, favoritesOnly) {
+        val base = if (favoritesOnly) allPresets.filter { it in ui.favoriteMilkPresets } else allPresets
+        val q = query.trim()
+        if (q.isEmpty()) base else base.filter { it.contains(q, ignoreCase = true) }
+    }
+
+    SheetHeader(
+        title = "MilkDrop 2 Presets",
+        badge = "${allPresets.size} WINAMP",
+        badgeGreen = allPresets.isNotEmpty(),
+        onClose = onClose
+    )
+
+    OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        placeholder = { Text("Search Flexi, Geiss, Martin, Rovastar, Fish Pond...", fontSize = 11.5.sp, color = Color.White.copy(0.45f)) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(0.6f), modifier = Modifier.size(18.dp)) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Clear",
+                    tint = Color.White.copy(0.6f),
+                    modifier = Modifier.size(16.dp).clickable { query = "" }
+                )
             }
-            Icon(
-                imageVector = if (fav) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                contentDescription = null,
-                tint = if (fav) Color(0xFFFFD600) else Color.White.copy(0.4f),
-                modifier = Modifier.size(18.dp)
+        } else null,
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedBorderColor = palette.primary,
+            unfocusedBorderColor = Color.White.copy(0.16f)
+        )
+    )
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallPill("All (${allPresets.size})", !favoritesOnly, palette.primary, Modifier.weight(1f)) { favoritesOnly = false }
+        SmallPill("Favorites (${ui.favoriteMilkPresets.size})", favoritesOnly, Color(0xFFFFD600), Modifier.weight(1f)) { favoritesOnly = true }
+    }
+
+    if (filtered.isEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (allPresets.isEmpty()) "Initializing MilkDrop 2 WebGL2 library..." else if (favoritesOnly) "No favorite presets yet. Tap any star to save one." else "No presets matched \"$query\".",
+                color = Color.White.copy(0.55f),
+                fontSize = 12.5.sp,
+                textAlign = TextAlign.Center
             )
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            items(filtered, key = { it }) { presetName ->
+                val selected = presetName == ui.currentMilkPresetName && ui.visualizerMode == VisualizerMode.PLASMA_ORGANIC
+                val fav = presetName in ui.favoriteMilkPresets
+                val dashIdx = presetName.indexOf(" - ")
+                val author = if (dashIdx > 0) presetName.substring(0, dashIdx) else "MilkDrop 2"
+                val title = if (dashIdx > 0) presetName.substring(dashIdx + 3) else presetName
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) palette.primary.copy(0.20f) else Color.White.copy(0.05f))
+                        .border(0.75.dp, if (selected) palette.primary else Color.White.copy(0.08f), RoundedCornerShape(12.dp))
+                        .clickable { onSelectPreset(presetName) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(author, fontSize = 10.sp, color = Color.White.copy(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable { onToggleFav(presetName) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (fav) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            contentDescription = "Favorite",
+                            tint = if (fav) Color(0xFFFFD600) else Color.White.copy(0.4f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -616,22 +713,26 @@ private fun SettingsSheetContent(
     onUpdateSmartLights: (SmartLightConfig) -> Unit,
     onTestSmartLights: () -> Unit
 ) {
-    SheetHeader("VibeAmp Android Settings", badge = "v3.0 NEON", onClose = onClose)
+    SheetHeader("VibeAmp Settings", badge = "v3.0", onClose = onClose)
 
-    // 1. Android Permissions & System Superpowers
+    // 1. Android Permissions & Privacy Promise
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(15.dp))
+        Text("100% On-Device • Zero Audio Recording • Zero Data Capture", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00E676))
+    }
     Text("Mainstream App Audio & System Modes", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.vibrant)
     ActionTile(
         icon = Icons.Rounded.Mic,
-        title = if (ui.hasAudioPermission) "System Audio Tap Connected" else "Grant Audio Visualizer Permission",
-        subtitle = "Captures Spotify, YouTube Music, Apple Music, Tidal & Plexamp mix",
+        title = if (ui.hasAudioPermission) "System Audio Tap Connected" else "Enable Live Audio Beat Sync",
+        subtitle = "Reads live FFT frequencies from Spotify, YouTube Music, Apple Music & Tidal (never records)",
         highlight = !ui.hasAudioPermission,
         accent = palette.primary,
         onClick = onRequestAudioPermission
     )
     ActionTile(
         icon = Icons.Rounded.NotificationsActive,
-        title = if (ui.hasNotificationAccess) "Media Access Connected" else "Enable Track Metadata & Controls",
-        subtitle = "Event-driven album art, title, synced lyrics & play/skip controls",
+        title = if (ui.hasNotificationAccess) "Media Access Connected" else "Enable Track Art & Media Controls",
+        subtitle = "Reads Now Playing track title, cover art & lyrics only (ignores all personal messages)",
         highlight = !ui.hasNotificationAccess,
         accent = palette.primary,
         onClick = onOpenNotificationAccess
