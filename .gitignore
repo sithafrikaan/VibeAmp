@@ -22,3 +22,13 @@ npm-debug.log*
 # Runtime / local user state
 window-bounds.json
 *.bak
+
+# Android Native Build Outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+releases/*.apk
+releases/*.aab

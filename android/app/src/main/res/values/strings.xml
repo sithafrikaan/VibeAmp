@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">VibeAmp NEON</string>
+    <string name="media_listener_label">VibeAmp Now Playing &amp; Controls</string>
+    <string name="wallpaper_label">VibeAmp NEON Live Visualizer</string>
+    <string name="wallpaper_desc">Audio-reactive Obsidian Ferrofluid, Plasma, Outrun 3D &amp; Singularity synced to your music</string>
+    <string name="dream_label">VibeAmp Charging Stand Visualizer</string>
+    <string name="widget_label">VibeAmp Mini-Deck</string>
+</resources>

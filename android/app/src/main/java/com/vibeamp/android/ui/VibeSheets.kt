@@ -1,0 +1,820 @@
+package com.vibeamp.android.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vibeamp.android.data.VibeLogSnapshot
+import com.vibeamp.android.model.AudioCaptureSource
+import com.vibeamp.android.model.AudioFrame
+import com.vibeamp.android.model.DeckSkin
+import com.vibeamp.android.model.EqState
+import com.vibeamp.android.model.LayoutMode
+import com.vibeamp.android.model.PlasmaPresets
+import com.vibeamp.android.model.RadioStation
+import com.vibeamp.android.model.SmartLightConfig
+import com.vibeamp.android.model.SomaFmStations
+import com.vibeamp.android.model.ThemePaletteMode
+import com.vibeamp.android.model.VibePalette
+import com.vibeamp.android.model.VisualizerMode
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VibeActiveBottomSheet(
+    ui: VibeUiState,
+    audio: AudioFrame,
+    palette: VibePalette,
+    eqState: EqState,
+    vibeLog: VibeLogSnapshot,
+    captureSource: AudioCaptureSource,
+    lightConfig: SmartLightConfig,
+    onDismiss: () -> Unit,
+    onSetEqEnabled: (Boolean) -> Unit,
+    onSetEqThreeBand: (Boolean) -> Unit,
+    onSetEqPreamp: (Float) -> Unit,
+    onSetEqBand: (Int, Float) -> Unit,
+    onSetEqSimpleBand: (Int, Float) -> Unit,
+    onApplyEqPreset: (String) -> Unit,
+    onResetEq: () -> Unit,
+    onPickLocalFiles: () -> Unit,
+    onPlayStation: (RadioStation) -> Unit,
+    onReturnToSystemAudio: () -> Unit,
+    onSelectPresetIndex: (Int) -> Unit,
+    onSetLayout: (LayoutMode) -> Unit,
+    onSetSkin: (DeckSkin) -> Unit,
+    onSetTheme: (ThemePaletteMode) -> Unit,
+    onToggleVisualizerEnabled: (VisualizerMode) -> Unit,
+    onSetAudioSource: (AudioCaptureSource) -> Unit,
+    onToggleKeepScreenOn: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onOpenLiveWallpaperPicker: () -> Unit,
+    onOpenDreamSettings: () -> Unit,
+    onEnterPipMode: () -> Unit,
+    onUpdateSmartLights: (SmartLightConfig) -> Unit,
+    onTestSmartLights: () -> Unit,
+    onSeekMs: (Long) -> Unit
+) {
+    if (ui.activeSheet == ActiveSheet.NONE) return
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xF50E0E18),
+        contentColor = Color.White,
+        dragHandle = null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (ui.activeSheet) {
+                ActiveSheet.EQ -> EqualizerSheetContent(
+                    eqState = eqState,
+                    audio = audio,
+                    palette = palette,
+                    onClose = onDismiss,
+                    onSetEnabled = onSetEqEnabled,
+                    onSetThreeBand = onSetEqThreeBand,
+                    onSetPreamp = onSetEqPreamp,
+                    onSetBand = onSetEqBand,
+                    onSetSimpleBand = onSetEqSimpleBand,
+                    onApplyPreset = onApplyEqPreset,
+                    onReset = onResetEq
+                )
+                ActiveSheet.PLAYER -> LocalPlayerSheetContent(
+                    palette = palette,
+                    onClose = onDismiss,
+                    onPickLocalFiles = onPickLocalFiles,
+                    onPlayStation = onPlayStation,
+                    onReturnToSystem = onReturnToSystemAudio
+                )
+                ActiveSheet.VIBE_LOG -> VibeLogSheetContent(
+                    log = vibeLog,
+                    palette = palette,
+                    onClose = onDismiss
+                )
+                ActiveSheet.PRESETS -> PresetsSheetContent(
+                    ui = ui,
+                    palette = palette,
+                    onClose = onDismiss,
+                    onSelectPreset = onSelectPresetIndex
+                )
+                ActiveSheet.LYRICS -> LyricsSheetContent(
+                    ui = ui,
+                    palette = palette,
+                    onClose = onDismiss,
+                    onSeekMs = onSeekMs
+                )
+                ActiveSheet.SETTINGS -> SettingsSheetContent(
+                    ui = ui,
+                    palette = palette,
+                    captureSource = captureSource,
+                    lightConfig = lightConfig,
+                    onClose = onDismiss,
+                    onSetLayout = onSetLayout,
+                    onSetSkin = onSetSkin,
+                    onSetTheme = onSetTheme,
+                    onToggleVisualizerEnabled = onToggleVisualizerEnabled,
+                    onSetAudioSource = onSetAudioSource,
+                    onToggleKeepScreenOn = onToggleKeepScreenOn,
+                    onRequestAudioPermission = onRequestAudioPermission,
+                    onOpenNotificationAccess = onOpenNotificationAccess,
+                    onOpenLiveWallpaperPicker = onOpenLiveWallpaperPicker,
+                    onOpenDreamSettings = onOpenDreamSettings,
+                    onEnterPipMode = onEnterPipMode,
+                    onUpdateSmartLights = onUpdateSmartLights,
+                    onTestSmartLights = onTestSmartLights
+                )
+                ActiveSheet.NONE -> {}
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SheetHeader(title: String, badge: String? = null, badgeGreen: Boolean = false, onClose: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+            if (badge != null) {
+                Text(
+                    text = badge,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (badgeGreen) Color(0xFF00E676) else Color(0xFF05D9E8),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (badgeGreen) Color(0x2800E676) else Color(0x2805D9E8))
+                        .border(0.75.dp, if (badgeGreen) Color(0x8800E676) else Color(0x8805D9E8), CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(0.08f)).clickable(onClick = onClose),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun EqualizerSheetContent(
+    eqState: EqState,
+    audio: AudioFrame,
+    palette: VibePalette,
+    onClose: () -> Unit,
+    onSetEnabled: (Boolean) -> Unit,
+    onSetThreeBand: (Boolean) -> Unit,
+    onSetPreamp: (Float) -> Unit,
+    onSetBand: (Int, Float) -> Unit,
+    onSetSimpleBand: (Int, Float) -> Unit,
+    onApplyPreset: (String) -> Unit,
+    onReset: () -> Unit
+) {
+    SheetHeader(
+        title = "10-Band Audiophile EQ",
+        badge = if (eqState.isHardwareActive) "SYSTEM DSP: ${eqState.attachedAppLabel}" else "DYNAMICS PROCESSING",
+        badgeGreen = eqState.enabled && eqState.isHardwareActive,
+        onClose = onClose
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Switch(
+                checked = eqState.enabled,
+                onCheckedChange = onSetEnabled,
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.primary)
+            )
+            Text(if (eqState.enabled) "Live Speaker EQ Active" else "Bypassed (Bit-Perfect)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Row(
+            modifier = Modifier.clip(CircleShape).background(Color(0x66000000)).padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            SmallPill("10-Band", !eqState.isThreeBandMode, palette.primary) { onSetThreeBand(false) }
+            SmallPill("3-Band", eqState.isThreeBandMode, palette.primary) { onSetThreeBand(true) }
+        }
+    }
+
+    // Glowing Frequency Response Spline Curve + Ghost Live FFT
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(106.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF07070D))
+            .border(0.75.dp, Color.White.copy(0.10f), RoundedCornerShape(14.dp))
+    ) {
+        val w = size.width
+        val h = size.height
+        // Grid lines
+        for (i in 1..3) {
+            val y = h * i / 4f
+            drawLine(Color.White.copy(if (i == 2) 0.16f else 0.06f), Offset(0f, y), Offset(w, y), 1f)
+        }
+        // Ghost FFT bars
+        val bands = audio.bands24
+        val bw = w / bands.size
+        for (i in bands.indices) {
+            val bh = bands[i] * h * 0.72f
+            drawRect(Color.White.copy(0.06f), topLeft = Offset(i * bw, h - bh), size = androidx.compose.ui.geometry.Size(bw - 2f, bh))
+        }
+        // Smooth EQ Curve Spline
+        val path = Path()
+        val gains = eqState.bandGainsDb
+        val pre = if (eqState.enabled) eqState.preampDb else 0f
+        for (i in gains.indices) {
+            val x = (i.toFloat() / (gains.size - 1)) * w
+            val db = if (eqState.enabled) (gains[i] + pre).coerceIn(-12f, 12f) else 0f
+            val y = ((12f - db) / 24f) * h
+            if (i == 0) path.moveTo(x, y) else {
+                val prevX = ((i - 1).toFloat() / (gains.size - 1)) * w
+                val prevDb = if (eqState.enabled) (gains[i - 1] + pre).coerceIn(-12f, 12f) else 0f
+                val prevY = ((12f - prevDb) / 24f) * h
+                val cx = (prevX + x) * 0.5f
+                path.cubicTo(cx, prevY, cx, y, x, y)
+            }
+        }
+        drawPath(path, color = palette.vibrant.copy(0.28f), style = Stroke(12f, cap = StrokeCap.Round))
+        drawPath(path, color = if (eqState.enabled) palette.vibrant else Color.White.copy(0.35f), style = Stroke(3.2f, cap = StrokeCap.Round))
+    }
+
+    // Preset Chips
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        EqState.PRESETS.keys.forEach { preset ->
+            SmallPill(preset, eqState.presetName == preset, palette.primary) { onApplyPreset(preset) }
+        }
+        SmallPill("Reset Flat", false, Color.Gray, onClick = onReset)
+    }
+
+    // Preamp Slider
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Preamp", fontSize = 11.sp, color = Color.White.copy(0.75f), modifier = Modifier.width(52.dp))
+        Slider(
+            value = eqState.preampDb,
+            onValueChange = onSetPreamp,
+            valueRange = -12f..12f,
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = palette.primary)
+        )
+        Text(
+            text = String.format("%+.1f dB", eqState.preampDb),
+            fontSize = 10.5.sp,
+            fontFamily = FontFamily.Monospace,
+            color = palette.vibrant,
+            modifier = Modifier.width(54.dp)
+        )
+    }
+
+    if (!eqState.isThreeBandMode) {
+        // 10-Band Tactile Sliders
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (i in 0 until 10) {
+                val db = eqState.bandGainsDb[i]
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${EqState.FREQ_LABELS[i]} Hz",
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color.White.copy(0.7f),
+                        modifier = Modifier.width(48.dp)
+                    )
+                    Slider(
+                        value = db,
+                        onValueChange = { onSetBand(i, it) },
+                        valueRange = -12f..12f,
+                        modifier = Modifier.weight(1f).height(26.dp),
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = palette.primary)
+                    )
+                    Text(
+                        text = String.format("%+.1f", db),
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (db != 0f) palette.vibrant else Color.White.copy(0.45f),
+                        modifier = Modifier.width(38.dp),
+                        textAlign = TextAlign.End
+                    )
+                }
+            }
+        }
+    } else {
+        val bass = (eqState.bandGainsDb[0] + eqState.bandGainsDb[1]) * 0.5f
+        val mid = eqState.bandGainsDb[5]
+        val treb = (eqState.bandGainsDb[8] + eqState.bandGainsDb[9]) * 0.5f
+        listOf("Bass (31–250 Hz)" to bass, "Midrange (500–2K Hz)" to mid, "Treble (4K–16K Hz)" to treb)
+            .forEachIndexed { idx, (label, v) ->
+                Column {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(label, fontSize = 11.5.sp, color = Color.White.copy(0.8f))
+                        Text(String.format("%+.1f dB", v), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = palette.vibrant)
+                    }
+                    Slider(
+                        value = v,
+                        onValueChange = { onSetSimpleBand(idx, it) },
+                        valueRange = -12f..12f,
+                        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = palette.primary)
+                    )
+                }
+            }
+    }
+}
+
+@Composable
+private fun LocalPlayerSheetContent(
+    palette: VibePalette,
+    onClose: () -> Unit,
+    onPickLocalFiles: () -> Unit,
+    onPlayStation: (RadioStation) -> Unit,
+    onReturnToSystem: () -> Unit
+) {
+    SheetHeader("Lossless Deck & Radio", badge = "ANDROID AUTO READY", badgeGreen = true, onClose = onClose)
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = onPickLocalFiles,
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.primary)
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Play Local FLAC / MP3", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(onClick = onReturnToSystem) {
+            Text("System Mix", fontSize = 11.5.sp, color = Color.White)
+        }
+    }
+
+    Text("Curated SomaFM Live Radio", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.75f))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SomaFmStations.ALL.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { st ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(0.06f))
+                            .border(0.75.dp, Color.White.copy(0.10f), RoundedCornerShape(12.dp))
+                            .clickable { onPlayStation(st) }
+                            .padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Rounded.Radio, contentDescription = null, tint = palette.vibrant, modifier = Modifier.size(14.dp))
+                            Text(st.name, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(st.genre, fontSize = 10.sp, color = Color.White.copy(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VibeLogSheetContent(log: VibeLogSnapshot, palette: VibePalette, onClose: () -> Unit) {
+    SheetHeader("Vibe Log & Audio DNA", badge = "100% LOCAL", onClose = onClose)
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StatCard(formatPlaytime(log.sessionSeconds), "Session", palette.primary, Modifier.weight(1f))
+        StatCard("${log.tracksLogged}", "Tracks", Color(0xFF05D9E8), Modifier.weight(1f))
+        StatCard("${log.avgBpm}", "Avg BPM", palette.vibrant, Modifier.weight(1f))
+    }
+
+    // 14-Day Activity Heatmap
+    Text("14-Day Listening Heatmap", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.75f))
+    val maxDay = (log.daily14Heatmap.maxOfOrNull { it.second } ?: 60L).coerceAtLeast(60L)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        log.daily14Heatmap.forEach { (dayLabel, sec) ->
+            val ratio = (sec.toFloat() / maxDay.toFloat()).coerceIn(0f, 1f)
+            val bg = when {
+                sec <= 0L -> Color.White.copy(0.06f)
+                ratio < 0.35f -> Color(0x4405D9E8)
+                ratio < 0.7f -> Color(0x99FF5E3A)
+                else -> Color(0xEEFF2A6D)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(bg),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(dayLabel, fontSize = 7.sp, fontFamily = FontFamily.Monospace, color = Color.White.copy(0.75f))
+            }
+        }
+    }
+
+    if (log.topTracks.isNotEmpty()) {
+        Text("Top Rotations", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.75f))
+        log.topTracks.forEachIndexed { idx, (name, sec) ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(0.05f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("#${idx + 1}  $name", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(formatPlaytime(sec), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = palette.vibrant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCard(value: String, label: String, color: Color, modifier: Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(0.05f))
+            .border(0.75.dp, Color.White.copy(0.08f), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(value, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = color)
+        Text(label, fontSize = 10.sp, color = Color.White.copy(0.55f))
+    }
+}
+
+@Composable
+private fun PresetsSheetContent(
+    ui: VibeUiState,
+    palette: VibePalette,
+    onClose: () -> Unit,
+    onSelectPreset: (Int) -> Unit
+) {
+    SheetHeader("MilkFlow AGSL Presets", badge = "${PlasmaPresets.ALL.size} GPU", onClose = onClose)
+    PlasmaPresets.ALL.forEachIndexed { idx, preset ->
+        val selected = idx == ui.currentPresetIndex && ui.visualizerMode == VisualizerMode.PLASMA_ORGANIC
+        val fav = preset.id in ui.favoritePresetIds
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (selected) palette.primary.copy(0.18f) else Color.White.copy(0.05f))
+                .border(0.75.dp, if (selected) palette.primary else Color.White.copy(0.08f), RoundedCornerShape(12.dp))
+                .clickable { onSelectPreset(idx) }
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(preset.name, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(preset.author, fontSize = 10.sp, color = Color.White.copy(0.55f))
+            }
+            Icon(
+                imageVector = if (fav) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                contentDescription = null,
+                tint = if (fav) Color(0xFFFFD600) else Color.White.copy(0.4f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LyricsSheetContent(
+    ui: VibeUiState,
+    palette: VibePalette,
+    onClose: () -> Unit,
+    onSeekMs: (Long) -> Unit
+) {
+    SheetHeader("Synced Karaoke Lyrics", badge = if (ui.lyrics.any { it.timeMs != null }) "LRC SYNCED" else "LRCLIB", badgeGreen = ui.lyrics.isNotEmpty(), onClose = onClose)
+    if (ui.lyrics.isEmpty()) {
+        Text(
+            "No lyrics loaded yet. Play any track in Spotify, YouTube Music, Apple Music, or Tidal to fetch synchronized lyrics.",
+            color = Color.White.copy(0.6f),
+            fontSize = 12.5.sp
+        )
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ui.lyrics.forEach { line ->
+                val active = line.timeMs != null && kotlin.math.abs(line.timeMs - ui.currentPositionMs) < 2500L
+                Text(
+                    text = line.text,
+                    fontSize = if (active) 17.sp else 14.sp,
+                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                    color = if (active) palette.vibrant else Color.White.copy(0.78f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = line.timeMs != null) { line.timeMs?.let(onSeekMs) }
+                        .padding(vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSheetContent(
+    ui: VibeUiState,
+    palette: VibePalette,
+    captureSource: AudioCaptureSource,
+    lightConfig: SmartLightConfig,
+    onClose: () -> Unit,
+    onSetLayout: (LayoutMode) -> Unit,
+    onSetSkin: (DeckSkin) -> Unit,
+    onSetTheme: (ThemePaletteMode) -> Unit,
+    onToggleVisualizerEnabled: (VisualizerMode) -> Unit,
+    onSetAudioSource: (AudioCaptureSource) -> Unit,
+    onToggleKeepScreenOn: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onOpenLiveWallpaperPicker: () -> Unit,
+    onOpenDreamSettings: () -> Unit,
+    onEnterPipMode: () -> Unit,
+    onUpdateSmartLights: (SmartLightConfig) -> Unit,
+    onTestSmartLights: () -> Unit
+) {
+    SheetHeader("VibeAmp Android Settings", badge = "v3.0 NEON", onClose = onClose)
+
+    // 1. Android Permissions & System Superpowers
+    Text("Mainstream App Audio & System Modes", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.vibrant)
+    ActionTile(
+        icon = Icons.Rounded.Mic,
+        title = if (ui.hasAudioPermission) "System Audio Tap Connected" else "Grant Audio Visualizer Permission",
+        subtitle = "Captures Spotify, YouTube Music, Apple Music, Tidal & Plexamp mix",
+        highlight = !ui.hasAudioPermission,
+        accent = palette.primary,
+        onClick = onRequestAudioPermission
+    )
+    ActionTile(
+        icon = Icons.Rounded.NotificationsActive,
+        title = if (ui.hasNotificationAccess) "Media Access Connected" else "Enable Track Metadata & Controls",
+        subtitle = "Event-driven album art, title, synced lyrics & play/skip controls",
+        highlight = !ui.hasNotificationAccess,
+        accent = palette.primary,
+        onClick = onOpenNotificationAccess
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ActionTile(
+            icon = Icons.Rounded.Wallpaper,
+            title = "Live Wallpaper",
+            subtitle = "Home & Lock Screen",
+            highlight = false,
+            accent = palette.primary,
+            onClick = onOpenLiveWallpaperPicker,
+            modifier = Modifier.weight(1f)
+        )
+        ActionTile(
+            icon = Icons.Rounded.BatteryChargingFull,
+            title = "Charging Stand",
+            subtitle = "Screen Saver (Dream)",
+            highlight = false,
+            accent = palette.primary,
+            onClick = onOpenDreamSettings,
+            modifier = Modifier.weight(1f)
+        )
+    }
+    ActionTile(
+        icon = Icons.Rounded.PictureInPictureAlt,
+        title = "Floating Ghost Mini-Bar (Android PiP)",
+        subtitle = "Float VibeAmp over Spotify, Chrome, or games",
+        highlight = false,
+        accent = palette.primary,
+        onClick = onEnterPipMode
+    )
+
+    // 2. Landing Layout Mode (Immersive vs Docked)
+    Text("Layout Mode", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.8f))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LayoutMode.entries.forEach { m ->
+            SmallPill(m.label, ui.layoutMode == m, palette.primary, Modifier.weight(1f)) { onSetLayout(m) }
+        }
+    }
+
+    // 3. Hardware Deck Skins
+    Text("Hardware Deck Skin", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.8f))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        DeckSkin.entries.forEach { sk ->
+            SmallPill(sk.label, ui.deckSkin == sk, palette.primary) { onSetSkin(sk) }
+        }
+    }
+
+    // 4. UltraBlur Color Palettes
+    Text("UltraBlur Color Palette", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.8f))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ThemePaletteMode.entries.forEach { tm ->
+            SmallPill(tm.label, ui.themeMode == tm, palette.primary) { onSetTheme(tm) }
+        }
+    }
+
+    // 5. Audio Capture Source
+    Text("Audio Capture Source", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.8f))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AudioCaptureSource.entries.forEach { src ->
+            SmallPill(src.label, captureSource == src, palette.primary, Modifier.fillMaxWidth()) { onSetAudioSource(src) }
+        }
+    }
+
+    // 6. Keep Screen On (OLED Desk Stand)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text("Keep Screen Awake (Desk Stand)", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text("Prevents screen sleep while visualizing on your S24 Ultra", fontSize = 10.5.sp, color = Color.White.copy(0.55f))
+        }
+        Switch(checked = ui.keepScreenOn, onCheckedChange = { onToggleKeepScreenOn() })
+    }
+
+    // 7. Enabled Visualizers
+    Text("Header Visualizer Pills", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.8f))
+    VisualizerMode.entries.forEach { vm ->
+        Row(
+            Modifier.fillMaxWidth().clickable { onToggleVisualizerEnabled(vm) }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(checked = vm in ui.enabledVisualizers, onCheckedChange = { onToggleVisualizerEnabled(vm) })
+            Text(vm.fullName, fontSize = 12.sp)
+        }
+    }
+
+    // 8. Local LAN Smart Lights (WLED / Govee / Hue)
+    Text("Local Wi-Fi Smart Lights (WLED / Govee / Hue)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.vibrant)
+    var hostDraft by remember(lightConfig.host) { mutableStateOf(lightConfig.host) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = palette.vibrant, modifier = Modifier.size(16.dp))
+            Text("Enable Smart Light Sync", fontSize = 12.sp)
+        }
+        Switch(
+            checked = lightConfig.enabled,
+            onCheckedChange = { onUpdateSmartLights(lightConfig.copy(enabled = it, host = hostDraft)) }
+        )
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("wled" to "WLED", "govee" to "Govee", "hue" to "Hue").forEach { (id, lbl) ->
+            SmallPill(lbl, lightConfig.protocol == id, palette.primary, Modifier.weight(1f)) {
+                onUpdateSmartLights(lightConfig.copy(protocol = id, host = hostDraft))
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = hostDraft,
+            onValueChange = {
+                hostDraft = it
+                onUpdateSmartLights(lightConfig.copy(host = it))
+            },
+            placeholder = { Text("Device IP (e.g. 192.168.1.50)", fontSize = 11.sp) },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+        )
+        OutlinedButton(onClick = onTestSmartLights) {
+            Text("Pulse", fontSize = 11.sp, color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun ActionTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    highlight: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (highlight) accent.copy(0.18f) else Color.White.copy(0.06f))
+            .border(0.75.dp, if (highlight) accent else Color.White.copy(0.10f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = if (highlight) accent else Color.White.copy(0.85f), modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, fontSize = 10.sp, color = Color.White.copy(0.6f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun SmallPill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(if (selected) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.06f))
+            .border(0.75.dp, if (selected) accent else Color.White.copy(alpha = 0.12f), CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.White else Color.White.copy(0.78f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private fun formatPlaytime(seconds: Long): String {
+    if (seconds < 60) return "${seconds}s"
+    val mins = seconds / 60
+    return if (mins < 60) "${mins}m" else String.format("%.1fh", seconds / 3600f)
+}

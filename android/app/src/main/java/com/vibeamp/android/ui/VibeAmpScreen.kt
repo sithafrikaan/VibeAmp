@@ -1,0 +1,514 @@
+package com.vibeamp.android.ui
+
+import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vibeamp.android.model.AudioCaptureSource
+import com.vibeamp.android.model.AudioFrame
+import com.vibeamp.android.model.EqState
+import com.vibeamp.android.model.LayoutMode
+import com.vibeamp.android.model.TrackInfo
+import com.vibeamp.android.model.VibePalette
+import com.vibeamp.android.model.VisualizerMode
+import com.vibeamp.android.visualizers.UltraBlurBackdrop
+import com.vibeamp.android.visualizers.VisualizerStage
+
+@Composable
+fun VibeAmpRootScreen(
+    viewModel: VibeViewModel,
+    isInPipMode: Boolean,
+    onRequestAudioPermission: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onOpenLiveWallpaperPicker: () -> Unit,
+    onOpenDreamSettings: () -> Unit,
+    onPickLocalFiles: () -> Unit,
+    onEnterPipMode: () -> Unit
+) {
+    val ui by viewModel.ui.collectAsState()
+    val audio by viewModel.audioFrame.collectAsState()
+    val track by viewModel.trackInfo.collectAsState()
+    val palette by viewModel.activePalette.collectAsState()
+    val eqState by viewModel.eqState.collectAsState()
+    val vibeLog by viewModel.vibeLog.collectAsState()
+    val captureSource by viewModel.captureSource.collectAsState()
+    val lightConfig by viewModel.smartLightConfig.collectAsState()
+
+    if (isInPipMode) {
+        PipGhostMiniBar(
+            ui = ui,
+            audio = audio,
+            track = track,
+            palette = palette
+        )
+        return
+    }
+
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF07070B))
+    ) {
+        if (ui.layoutMode == LayoutMode.IMMERSIVE) {
+            // =================================================================
+            // IMMERSIVE LANDING MODE (Mirrors user's favorite desktop screenshot!)
+            // Full-bleed edge-to-edge visualizer + floating Obsidian Glass Deck
+            // =================================================================
+            VisualizerStage(
+                mode = ui.visualizerMode,
+                audio = audio,
+                palette = palette,
+                track = track,
+                preset = ui.currentPreset,
+                lyrics = ui.lyrics,
+                currentPositionMs = ui.currentPositionMs,
+                onTapStage = { viewModel.toggleHudVisible() },
+                onDoubleTapStage = { viewModel.toggleFavoriteCurrentPreset() },
+                onSwipeNext = { viewModel.nextPreset() },
+                onSwipePrev = { viewModel.prevPreset() },
+                onSeekLyricMs = { viewModel.seekTo(it) },
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Floating Top Header & MilkFlow Preset Capsule
+            AnimatedVisibility(
+                visible = ui.hudVisible,
+                enter = fadeIn() + slideInVertically { -it / 2 },
+                exit = fadeOut() + slideOutVertically { -it / 2 },
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+                    VibeTopHeader(
+                        ui = ui,
+                        audio = audio,
+                        palette = palette,
+                        eqState = eqState,
+                        onSelectVisualizer = viewModel::setVisualizerMode,
+                        onToggleAutoVibe = viewModel::toggleAutoVibe,
+                        onOpenDeck = { viewModel.setActiveSheet(ActiveSheet.PLAYER) },
+                        onOpenEq = { viewModel.setActiveSheet(ActiveSheet.EQ) },
+                        onOpenVibeLog = { viewModel.setActiveSheet(ActiveSheet.VIBE_LOG) },
+                        onToggleLayout = viewModel::toggleLayoutMode,
+                        onOpenSettings = { viewModel.setActiveSheet(ActiveSheet.SETTINGS) }
+                    )
+
+                    if (ui.visualizerMode == VisualizerMode.PLASMA_ORGANIC) {
+                        PresetOverlayHud(
+                            preset = ui.currentPreset,
+                            isFavorite = ui.currentPreset.id in ui.favoritePresetIds,
+                            isLocked = ui.presetLocked,
+                            autoCycleSeconds = ui.autoCycleSeconds,
+                            onOpenPresets = { viewModel.setActiveSheet(ActiveSheet.PRESETS) },
+                            onToggleFav = viewModel::toggleFavoriteCurrentPreset,
+                            onPrev = viewModel::prevPreset,
+                            onNext = viewModel::nextPreset,
+                            onRandom = viewModel::randomPreset,
+                            onCycleTimer = viewModel::cycleAutoPresetTimer,
+                            onToggleLock = viewModel::togglePresetLock
+                        )
+                    }
+
+                    // Gentle 1-tap onboarding pill if Media Access or Audio Permission isn't enabled yet
+                    if (!ui.hasAudioPermission || !ui.hasNotificationAccess) {
+                        PermissionBannerPill(
+                            hasAudio = ui.hasAudioPermission,
+                            hasNotif = ui.hasNotificationAccess,
+                            accent = palette.primary,
+                            onGrantAudio = onRequestAudioPermission,
+                            onGrantNotif = onOpenNotificationAccess
+                        )
+                    }
+                }
+            }
+
+            // Floating Obsidian Glass Media Deck Card hovering cleanly at bottom
+            AnimatedVisibility(
+                visible = ui.hudVisible,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                FloatingObsidianDeck(
+                    track = track,
+                    audio = audio,
+                    palette = palette,
+                    skin = ui.deckSkin,
+                    vuStyle = ui.vuStyle,
+                    currentPositionMs = ui.currentPositionMs,
+                    floatingStyle = true,
+                    onPrev = viewModel::skipPrevious,
+                    onPlayPause = viewModel::togglePlayPause,
+                    onNext = viewModel::skipNext,
+                    onSeekMs = viewModel::seekTo,
+                    onOpenLyrics = { viewModel.setActiveSheet(ActiveSheet.LYRICS) },
+                    onToggleVuStyle = viewModel::toggleVuStyle
+                )
+            }
+        } else {
+            // =================================================================
+            // DOCKED MODE (Portrait Split with Draggable Grip / Landscape Desk Stand)
+            // =================================================================
+            UltraBlurBackdrop(audio = audio, palette = palette)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                VibeTopHeader(
+                    ui = ui,
+                    audio = audio,
+                    palette = palette,
+                    eqState = eqState,
+                    onSelectVisualizer = viewModel::setVisualizerMode,
+                    onToggleAutoVibe = viewModel::toggleAutoVibe,
+                    onOpenDeck = { viewModel.setActiveSheet(ActiveSheet.PLAYER) },
+                    onOpenEq = { viewModel.setActiveSheet(ActiveSheet.EQ) },
+                    onOpenVibeLog = { viewModel.setActiveSheet(ActiveSheet.VIBE_LOG) },
+                    onToggleLayout = viewModel::toggleLayoutMode,
+                    onOpenSettings = { viewModel.setActiveSheet(ActiveSheet.SETTINGS) }
+                )
+
+                if (isLandscape) {
+                    // Landscape Desk-Stand Side-by-Side Split
+                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                        Box(Modifier.weight(1.25f).fillMaxHeight()) {
+                            VisualizerStage(
+                                mode = ui.visualizerMode,
+                                audio = audio,
+                                palette = palette,
+                                track = track,
+                                preset = ui.currentPreset,
+                                lyrics = ui.lyrics,
+                                currentPositionMs = ui.currentPositionMs,
+                                onTapStage = {},
+                                onDoubleTapStage = { viewModel.toggleFavoriteCurrentPreset() },
+                                onSwipeNext = { viewModel.nextPreset() },
+                                onSwipePrev = { viewModel.prevPreset() },
+                                onSeekLyricMs = { viewModel.seekTo(it) }
+                            )
+                        }
+                        Box(
+                            modifier = Modifier.weight(0.95f).fillMaxHeight().padding(10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            FloatingObsidianDeck(
+                                track = track,
+                                audio = audio,
+                                palette = palette,
+                                skin = ui.deckSkin,
+                                vuStyle = ui.vuStyle,
+                                currentPositionMs = ui.currentPositionMs,
+                                floatingStyle = true,
+                                onPrev = viewModel::skipPrevious,
+                                onPlayPause = viewModel::togglePlayPause,
+                                onNext = viewModel::skipNext,
+                                onSeekMs = viewModel::seekTo,
+                                onOpenLyrics = { viewModel.setActiveSheet(ActiveSheet.LYRICS) },
+                                onToggleVuStyle = viewModel::toggleVuStyle
+                            )
+                        }
+                    }
+                } else {
+                    // Portrait Vertical Dock with Interactive Splitter Grip
+                    Box(Modifier.weight(ui.dockStageWeight).fillMaxWidth()) {
+                        VisualizerStage(
+                            mode = ui.visualizerMode,
+                            audio = audio,
+                            palette = palette,
+                            track = track,
+                            preset = ui.currentPreset,
+                            lyrics = ui.lyrics,
+                            currentPositionMs = ui.currentPositionMs,
+                            onTapStage = {},
+                            onDoubleTapStage = { viewModel.toggleFavoriteCurrentPreset() },
+                            onSwipeNext = { viewModel.nextPreset() },
+                            onSwipePrev = { viewModel.prevPreset() },
+                            onSeekLyricMs = { viewModel.seekTo(it) }
+                        )
+                        if (ui.visualizerMode == VisualizerMode.PLASMA_ORGANIC) {
+                            PresetOverlayHud(
+                                preset = ui.currentPreset,
+                                isFavorite = ui.currentPreset.id in ui.favoritePresetIds,
+                                isLocked = ui.presetLocked,
+                                autoCycleSeconds = ui.autoCycleSeconds,
+                                onOpenPresets = { viewModel.setActiveSheet(ActiveSheet.PRESETS) },
+                                onToggleFav = viewModel::toggleFavoriteCurrentPreset,
+                                onPrev = viewModel::prevPreset,
+                                onNext = viewModel::nextPreset,
+                                onRandom = viewModel::randomPreset,
+                                onCycleTimer = viewModel::cycleAutoPresetTimer,
+                                onToggleLock = viewModel::togglePresetLock,
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            )
+                        }
+                    }
+
+                    // Draggable Glowing Splitter Handle
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(14.dp)
+                            .background(Color(0xAA0A0A12))
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures { _, dragAmount ->
+                                    viewModel.updateDockSplit(dragAmount / 1800f)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier
+                                .width(44.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(palette.primary.copy(alpha = 0.65f))
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f - ui.dockStageWeight)
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FloatingObsidianDeck(
+                            track = track,
+                            audio = audio,
+                            palette = palette,
+                            skin = ui.deckSkin,
+                            vuStyle = ui.vuStyle,
+                            currentPositionMs = ui.currentPositionMs,
+                            floatingStyle = true,
+                            onPrev = viewModel::skipPrevious,
+                            onPlayPause = viewModel::togglePlayPause,
+                            onNext = viewModel::skipNext,
+                            onSeekMs = viewModel::seekTo,
+                            onOpenLyrics = { viewModel.setActiveSheet(ActiveSheet.LYRICS) },
+                            onToggleVuStyle = viewModel::toggleVuStyle
+                        )
+                    }
+                }
+            }
+        }
+
+        // Sleek Floating Toast Notification
+        AnimatedVisibility(
+            visible = ui.toastMessage != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 102.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xDD0D0D18))
+                    .border(0.75.dp, palette.primary.copy(0.6f), CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Text(ui.toastMessage.orEmpty(), color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // Modal Bottom Sheets
+        VibeActiveBottomSheet(
+            ui = ui,
+            audio = audio,
+            palette = palette,
+            eqState = eqState,
+            vibeLog = vibeLog,
+            captureSource = captureSource,
+            lightConfig = lightConfig,
+            onDismiss = viewModel::closeSheet,
+            onSetEqEnabled = viewModel::setEqEnabled,
+            onSetEqThreeBand = viewModel::setEqThreeBand,
+            onSetEqPreamp = viewModel::setEqPreamp,
+            onSetEqBand = viewModel::setEqBand,
+            onSetEqSimpleBand = viewModel::setEqSimpleBand,
+            onApplyEqPreset = viewModel::applyEqPreset,
+            onResetEq = viewModel::resetEqFlat,
+            onPickLocalFiles = onPickLocalFiles,
+            onPlayStation = viewModel::playRadioStation,
+            onReturnToSystemAudio = viewModel::stopLocalDeckAndReturnToSystem,
+            onSelectPresetIndex = viewModel::selectPresetIndex,
+            onSetLayout = viewModel::setLayoutMode,
+            onSetSkin = viewModel::setDeckSkin,
+            onSetTheme = viewModel::setThemeMode,
+            onToggleVisualizerEnabled = viewModel::toggleVisualizerEnabled,
+            onSetAudioSource = viewModel::setAudioSource,
+            onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
+            onRequestAudioPermission = onRequestAudioPermission,
+            onOpenNotificationAccess = onOpenNotificationAccess,
+            onOpenLiveWallpaperPicker = onOpenLiveWallpaperPicker,
+            onOpenDreamSettings = onOpenDreamSettings,
+            onEnterPipMode = onEnterPipMode,
+            onUpdateSmartLights = viewModel::updateSmartLights,
+            onTestSmartLights = viewModel::testSmartLights,
+            onSeekMs = viewModel::seekTo
+        )
+    }
+}
+
+@Composable
+private fun PermissionBannerPill(
+    hasAudio: Boolean,
+    hasNotif: Boolean,
+    accent: Color,
+    onGrantAudio: () -> Unit,
+    onGrantNotif: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (!hasAudio) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(accent.copy(0.24f))
+                    .border(0.75.dp, accent, CircleShape)
+                    .clickable(onClick = onGrantAudio)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Enable Audio Tap", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (!hasNotif) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(Color(0x3805D9E8))
+                    .border(0.75.dp, Color(0xFF05D9E8), CircleShape)
+                    .clickable(onClick = onGrantNotif)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Connect Spotify / YTM", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/**
+ * Android Picture-in-Picture (PiP) Ghost Mini-Bar View
+ */
+@Composable
+private fun PipGhostMiniBar(
+    ui: VibeUiState,
+    audio: AudioFrame,
+    track: TrackInfo,
+    palette: VibePalette
+) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF07070B))) {
+        VisualizerStage(
+            mode = ui.visualizerMode,
+            audio = audio,
+            palette = palette,
+            track = track,
+            preset = ui.currentPreset,
+            lyrics = emptyList(),
+            currentPositionMs = 0L,
+            onTapStage = {},
+            onDoubleTapStage = {},
+            onSwipeNext = {},
+            onSwipePrev = {},
+            onSeekLyricMs = {}
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color(0xB80A0A12))
+                .padding(horizontal = 8.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = "${track.title} • ${track.artist}",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 915, backgroundColor = 0xFF07070B)
+@Composable
+fun VibeAmpImmersivePreview() {
+    Box(Modifier.fillMaxSize().background(Color(0xFF07070B))) {
+        FloatingObsidianDeck(
+            track = TrackInfo(
+                title = "Midnight City (Lossless)",
+                artist = "M83",
+                sourceAppLabel = "SPOTIFY",
+                isPlaying = true,
+                positionMs = 74_000L,
+                durationMs = 243_000L
+            ),
+            audio = AudioFrame(rmsLeft = 0.58f, rmsRight = 0.54f, peakLeft = 0.72f, peakRight = 0.69f, isSilent = false, bpm = 105),
+            palette = VibePalette(),
+            skin = com.vibeamp.android.model.DeckSkin.OBSIDIAN,
+            vuStyle = com.vibeamp.android.model.VuStyle.SEGMENTED,
+            currentPositionMs = 74_000L,
+            floatingStyle = true,
+            onPrev = {},
+            onPlayPause = {},
+            onNext = {},
+            onSeekMs = {},
+            onOpenLyrics = {},
+            onToggleVuStyle = {},
+            modifier = Modifier.align(Alignment.BottomCenter).padding(14.dp)
+        )
+    }
+}

@@ -1,0 +1,3 @@
+-keepattributes *Annotation*
+-keep class com.vibeamp.android.** { *; }
+-dontwarn androidx.glance.**
