@@ -10,13 +10,12 @@ enum class LayoutMode(val label: String) {
 
 enum class VisualizerMode(val label: String, val fullName: String, val isAgsl: Boolean) {
     PLASMA_ORGANIC("MilkDrop", "MilkDrop 2 (500+ Winamp Presets)", false),
-    OBSIDIAN_FLUID("Fluid", "Obsidian Ferrofluid (AGSL)", true),
+    HALO_REACTOR("Halo", "Radial Audio Reactor & Shockwaves", false),
+    AURORA_SILK("Aurora", "Volumetric Silk Northern Lights", false),
+    SPECTRUM_LED("Spectrum", "24-Band Studio LED Spectrum", false),
+    CRT_SCOPE("Scope", "Trigger-Locked CRT Oscilloscope", false),
+    MATRIX_RAIN("Matrix", "Matrix Katakana Digital Rain", false),
     OUTRUN_3D("Outrun 3D", "NEON Outrun 3D Horizon (AGSL)", true),
-    SINGULARITY_3D("Singularity", "Cybernetic Singularity 3D (AGSL)", true),
-    SPECTRUM_LED("Spectrum", "24-Band LED Spectrum", false),
-    CRT_SCOPE("Scope", "Phosphor CRT Oscilloscope", false),
-    PARTICLE_VORTEX("Particles", "Gravitational Particle Vortex", false),
-    MATRIX_RAIN("Matrix", "Matrix Digital Rain", false),
     ART_FOCUS("Art", "Album Art Subwoofer Focus", false),
     SYNCED_LYRICS("Lyrics", "Synced Karaoke Lyrics", false)
 }

@@ -128,8 +128,14 @@ fun VibeAmpRootScreen(
                         audio = audio,
                         palette = palette,
                         eqState = eqState,
-                        onSelectVisualizer = viewModel::setVisualizerMode,
-                        onToggleAutoVibe = viewModel::toggleAutoVibe,
+                        isLandscape = isLandscape,
+                        onSelectVisualizer = {
+                            viewModel.setVisualizerMode(it)
+                        },
+                        onToggleAutoVibe = {
+                            viewModel.touchHudInteraction()
+                            viewModel.toggleAutoVibe()
+                        },
                         onOpenDeck = { viewModel.setActiveSheet(ActiveSheet.PLAYER) },
                         onOpenEq = { viewModel.setActiveSheet(ActiveSheet.EQ) },
                         onOpenVibeLog = { viewModel.setActiveSheet(ActiveSheet.VIBE_LOG) },
@@ -144,12 +150,12 @@ fun VibeAmpRootScreen(
                             isLocked = ui.presetLocked,
                             autoCycleSeconds = ui.autoCycleSeconds,
                             onOpenPresets = { viewModel.setActiveSheet(ActiveSheet.PRESETS) },
-                            onToggleFav = viewModel::toggleFavoriteCurrentPreset,
-                            onPrev = viewModel::prevPreset,
-                            onNext = viewModel::nextPreset,
-                            onRandom = viewModel::randomPreset,
-                            onCycleTimer = viewModel::cycleAutoPresetTimer,
-                            onToggleLock = viewModel::togglePresetLock
+                            onToggleFav = { viewModel.touchHudInteraction(); viewModel.toggleFavoriteCurrentPreset() },
+                            onPrev = { viewModel.touchHudInteraction(); viewModel.prevPreset() },
+                            onNext = { viewModel.touchHudInteraction(); viewModel.nextPreset() },
+                            onRandom = { viewModel.touchHudInteraction(); viewModel.randomPreset() },
+                            onCycleTimer = { viewModel.touchHudInteraction(); viewModel.cycleAutoPresetTimer() },
+                            onToggleLock = { viewModel.touchHudInteraction(); viewModel.togglePresetLock() }
                         )
                     }
 
@@ -184,12 +190,13 @@ fun VibeAmpRootScreen(
                     vuStyle = ui.vuStyle,
                     currentPositionMs = ui.currentPositionMs,
                     floatingStyle = true,
-                    onPrev = viewModel::skipPrevious,
-                    onPlayPause = viewModel::togglePlayPause,
-                    onNext = viewModel::skipNext,
-                    onSeekMs = viewModel::seekTo,
+                    isCompactLandscape = isLandscape,
+                    onPrev = { viewModel.touchHudInteraction(); viewModel.skipPrevious() },
+                    onPlayPause = { viewModel.touchHudInteraction(); viewModel.togglePlayPause() },
+                    onNext = { viewModel.touchHudInteraction(); viewModel.skipNext() },
+                    onSeekMs = { viewModel.touchHudInteraction(); viewModel.seekTo(it) },
                     onOpenLyrics = { viewModel.setActiveSheet(ActiveSheet.LYRICS) },
-                    onToggleVuStyle = viewModel::toggleVuStyle
+                    onToggleVuStyle = { viewModel.touchHudInteraction(); viewModel.toggleVuStyle() }
                 )
             }
         } else {
@@ -208,6 +215,7 @@ fun VibeAmpRootScreen(
                     audio = audio,
                     palette = palette,
                     eqState = eqState,
+                    isLandscape = isLandscape,
                     onSelectVisualizer = viewModel::setVisualizerMode,
                     onToggleAutoVibe = viewModel::toggleAutoVibe,
                     onOpenDeck = { viewModel.setActiveSheet(ActiveSheet.PLAYER) },
@@ -401,6 +409,7 @@ fun VibeAmpRootScreen(
             onSetTheme = viewModel::setThemeMode,
             onToggleVisualizerEnabled = viewModel::toggleVisualizerEnabled,
             onSetAudioSource = viewModel::setAudioSource,
+            onSetHudAutoHideSeconds = viewModel::setHudAutoHideSeconds,
             onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
             onRequestAudioPermission = { viewModel.showPermissionDialog(PermissionDialogType.AUDIO) },
             onOpenNotificationAccess = { viewModel.showPermissionDialog(PermissionDialogType.MEDIA_ACCESS) },

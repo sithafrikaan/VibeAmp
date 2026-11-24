@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -41,11 +43,12 @@ data class VibeUiState(
     val visualizerMode: VisualizerMode = VisualizerMode.PLASMA_ORGANIC,
     val enabledVisualizers: List<VisualizerMode> = listOf(
         VisualizerMode.PLASMA_ORGANIC,
-        VisualizerMode.OBSIDIAN_FLUID,
-        VisualizerMode.OUTRUN_3D,
-        VisualizerMode.SINGULARITY_3D,
+        VisualizerMode.HALO_REACTOR,
+        VisualizerMode.AURORA_SILK,
         VisualizerMode.SPECTRUM_LED,
         VisualizerMode.CRT_SCOPE,
+        VisualizerMode.MATRIX_RAIN,
+        VisualizerMode.OUTRUN_3D,
         VisualizerMode.ART_FOCUS,
         VisualizerMode.SYNCED_LYRICS
     ),
@@ -58,6 +61,7 @@ data class VibeUiState(
     val pendingMilkCommand: MilkDropCommand? = null,
     val presetLocked: Boolean = false,
     val autoCycleSeconds: Int = 0, // 0, 60, 180, 600
+    val hudAutoHideSeconds: Int = 5, // 0 (Off), 3, 5, 8, 15
     val deckSkin: DeckSkin = DeckSkin.OBSIDIAN,
     val vuStyle: VuStyle = VuStyle.SEGMENTED,
     val themeMode: ThemePaletteMode = ThemePaletteMode.DYNAMIC_ART,
@@ -93,12 +97,14 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _ui = MutableStateFlow(
         VibeUiState(
-            favoriteMilkPresets = milkPrefs.getStringSet("fav_presets", emptySet())?.toSet() ?: emptySet()
+            favoriteMilkPresets = milkPrefs.getStringSet("fav_presets", emptySet())?.toSet() ?: emptySet(),
+            hudAutoHideSeconds = milkPrefs.getInt("hud_auto_hide_sec", 5)
         )
     )
     val ui: StateFlow<VibeUiState> = _ui.asStateFlow()
 
     private var autoCycleJob: Job? = null
+    private var hudAutoHideJob: Job? = null
     private var lastLyricsKey = ""
     private var toastJob: Job? = null
 
@@ -107,6 +113,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         startPositionAndLogTicker()
         observeTrackForLyrics()
         observeAudioForLightsAndAutoVibe()
+        scheduleHudAutoHide()
     }
 
     fun showPermissionDialog(type: PermissionDialogType) {
@@ -161,6 +168,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLayoutMode(mode: LayoutMode) {
         _ui.update { it.copy(layoutMode = mode, hudVisible = true) }
+        scheduleHudAutoHide()
     }
 
     fun toggleLayoutMode() {
@@ -171,6 +179,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setVisualizerMode(mode: VisualizerMode) {
         _ui.update { it.copy(visualizerMode = mode) }
+        scheduleHudAutoHide()
     }
 
     fun toggleVisualizerEnabled(mode: VisualizerMode) {
@@ -274,16 +283,59 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleHudVisible() {
         if (_ui.value.layoutMode == LayoutMode.IMMERSIVE) {
-            _ui.update { it.copy(hudVisible = !it.hudVisible) }
+            val nextVisible = !_ui.value.hudVisible
+            _ui.update { it.copy(hudVisible = nextVisible) }
+            if (nextVisible) scheduleHudAutoHide() else hudAutoHideJob?.cancel()
+        }
+    }
+
+    fun touchHudInteraction() {
+        if (_ui.value.layoutMode == LayoutMode.IMMERSIVE && _ui.value.hudVisible) {
+            scheduleHudAutoHide()
+        }
+    }
+
+    fun setHudAutoHideSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 60)
+        milkPrefs.edit().putInt("hud_auto_hide_sec", clamped).apply()
+        _ui.update { it.copy(hudAutoHideSeconds = clamped) }
+        scheduleHudAutoHide()
+        showToast(if (clamped == 0) "HUD Auto-Hide: Off" else "HUD Auto-Hide: ${clamped}s")
+    }
+
+    private fun scheduleHudAutoHide() {
+        hudAutoHideJob?.cancel()
+        val st = _ui.value
+        if (st.layoutMode != LayoutMode.IMMERSIVE ||
+            !st.hudVisible ||
+            st.hudAutoHideSeconds <= 0 ||
+            st.activeSheet != ActiveSheet.NONE ||
+            st.pendingPermissionDialog != PermissionDialogType.NONE
+        ) {
+            return
+        }
+        val waitMs = st.hudAutoHideSeconds * 1000L
+        hudAutoHideJob = viewModelScope.launch {
+            delay(waitMs)
+            val cur = _ui.value
+            if (cur.layoutMode == LayoutMode.IMMERSIVE &&
+                cur.hudVisible &&
+                cur.activeSheet == ActiveSheet.NONE &&
+                cur.pendingPermissionDialog == PermissionDialogType.NONE
+            ) {
+                _ui.update { it.copy(hudVisible = false) }
+            }
         }
     }
 
     fun setActiveSheet(sheet: ActiveSheet) {
         _ui.update { it.copy(activeSheet = if (it.activeSheet == sheet) ActiveSheet.NONE else sheet) }
+        if (_ui.value.activeSheet == ActiveSheet.NONE) scheduleHudAutoHide() else hudAutoHideJob?.cancel()
     }
 
     fun closeSheet() {
         _ui.update { it.copy(activeSheet = ActiveSheet.NONE) }
+        scheduleHudAutoHide()
     }
 
     fun setDeckSkin(skin: DeckSkin) {
@@ -415,15 +467,19 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun observeTrackForLyrics() {
         viewModelScope.launch {
-            trackInfo.collectLatest { track ->
-                val key = "${track.artist}|${track.title}"
-                if (key != lastLyricsKey && track.title.isNotBlank() && !track.title.startsWith("Waiting") && !track.isRadio) {
-                    lastLyricsKey = key
-                    _ui.update { it.copy(lyrics = emptyList(), lyricsLoading = true) }
-                    val lines = app.lyricsRepository.fetchLyrics(track.artist, track.title, track.album)
-                    _ui.update { it.copy(lyrics = lines, lyricsLoading = false) }
+            trackInfo
+                .map { Triple(it.artist, it.title, it.album) to it.isRadio }
+                .distinctUntilChanged()
+                .collectLatest { (meta, isRadio) ->
+                    val (artist, title, album) = meta
+                    val key = "$artist|$title"
+                    if (key != lastLyricsKey && title.isNotBlank() && !title.startsWith("Waiting") && !isRadio) {
+                        lastLyricsKey = key
+                        _ui.update { it.copy(lyrics = emptyList(), lyricsLoading = true) }
+                        val lines = app.lyricsRepository.fetchLyrics(artist, title, album)
+                        _ui.update { it.copy(lyrics = lines, lyricsLoading = false) }
+                    }
                 }
-            }
         }
     }
 
@@ -463,8 +519,8 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                     if (now - lastAutoSwitchMs > 25_000L) {
                         val target = when {
                             frame.bass > 0.45f || frame.bpm >= 132 -> VisualizerMode.PLASMA_ORGANIC
-                            frame.bass > 0.30f -> VisualizerMode.SINGULARITY_3D
-                            frame.bass < 0.16f -> VisualizerMode.OBSIDIAN_FLUID
+                            frame.bass > 0.30f -> VisualizerMode.HALO_REACTOR
+                            frame.bass < 0.16f -> VisualizerMode.AURORA_SILK
                             else -> VisualizerMode.OUTRUN_3D
                         }
                         if (target != _ui.value.visualizerMode && target in _ui.value.enabledVisualizers) {

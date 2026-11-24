@@ -436,12 +436,32 @@ half4 main(float2 fragCoord) {
 }
 """
 
+    fun createAmbientWallpaperShader(): RuntimeShader = RuntimeShader(OBSIDIAN_FLUID_SRC)
+
+    fun updateAmbientWallpaperUniforms(
+        shader: RuntimeShader,
+        width: Float,
+        height: Float,
+        audio: AudioFrame,
+        palette: VibePalette,
+        touchX: Float,
+        touchY: Float
+    ) {
+        shader.setFloatUniform("uResolution", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
+        shader.setFloatUniform("uFlowTime", audio.flowTime)
+        shader.setFloatUniform("uBass", audio.bass)
+        shader.setFloatUniform("uMid", audio.mid)
+        shader.setFloatUniform("uTreble", audio.treble)
+        shader.setFloatUniform("uColorA", palette.primary.red, palette.primary.green, palette.primary.blue)
+        shader.setFloatUniform("uColorB", palette.secondary.red, palette.secondary.green, palette.secondary.blue)
+        shader.setFloatUniform("uColorC", palette.vibrant.red, palette.vibrant.green, palette.vibrant.blue)
+        shader.setFloatUniform("uTouch", touchX, touchY)
+    }
+
     fun createShaderForMode(mode: VisualizerMode): RuntimeShader {
         val src = when (mode) {
             VisualizerMode.PLASMA_ORGANIC -> PLASMA_ORGANIC_SRC
-            VisualizerMode.OBSIDIAN_FLUID -> OBSIDIAN_FLUID_SRC
             VisualizerMode.OUTRUN_3D -> OUTRUN_3D_SRC
-            VisualizerMode.SINGULARITY_3D -> SINGULARITY_3D_SRC
             else -> ULTRABLUR_SRC
         }
         return RuntimeShader(src)
@@ -462,29 +482,13 @@ half4 main(float2 fragCoord) {
         shader.setFloatUniform("uFlowTime", audio.flowTime)
         shader.setFloatUniform("uBass", audio.bass)
 
-        if (mode != VisualizerMode.ART_FOCUS && mode != VisualizerMode.SYNCED_LYRICS && mode.isAgsl) {
+        if (mode == VisualizerMode.OUTRUN_3D) {
             shader.setFloatUniform("uMid", audio.mid)
             shader.setFloatUniform("uTreble", audio.treble)
         }
 
-        if (mode == VisualizerMode.PLASMA_ORGANIC) {
-            val cA = Color(preset.paletteTintA)
-            val cB = Color(preset.paletteTintB)
-            val cC = Color(preset.paletteTintC)
-            shader.setFloatUniform("uColorA", cA.red, cA.green, cA.blue)
-            shader.setFloatUniform("uColorB", cB.red, cB.green, cB.blue)
-            shader.setFloatUniform("uColorC", cC.red, cC.green, cC.blue)
-            shader.setFloatUniform("uTouch", touchX, touchY)
-            shader.setFloatUniform("uWarp", preset.warpScale)
-            shader.setFloatUniform("uCellFreq", preset.cellFreq)
-            shader.setFloatUniform("uSwirl", preset.swirlStrength)
-        } else {
-            shader.setFloatUniform("uColorA", palette.primary.red, palette.primary.green, palette.primary.blue)
-            shader.setFloatUniform("uColorB", palette.secondary.red, palette.secondary.green, palette.secondary.blue)
-            shader.setFloatUniform("uColorC", palette.vibrant.red, palette.vibrant.green, palette.vibrant.blue)
-            if (mode == VisualizerMode.OBSIDIAN_FLUID || mode == VisualizerMode.SINGULARITY_3D) {
-                shader.setFloatUniform("uTouch", touchX, touchY)
-            }
-        }
+        shader.setFloatUniform("uColorA", palette.primary.red, palette.primary.green, palette.primary.blue)
+        shader.setFloatUniform("uColorB", palette.secondary.red, palette.secondary.green, palette.secondary.blue)
+        shader.setFloatUniform("uColorC", palette.vibrant.red, palette.vibrant.green, palette.vibrant.blue)
     }
 }

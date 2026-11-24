@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,6 +93,7 @@ fun VibeTopHeader(
     audio: AudioFrame,
     palette: VibePalette,
     eqState: EqState,
+    isLandscape: Boolean = false,
     onSelectVisualizer: (VisualizerMode) -> Unit,
     onToggleAutoVibe: () -> Unit,
     onOpenDeck: () -> Unit,
@@ -106,6 +108,95 @@ fun VibeTopHeader(
         DeckSkin.SONY_ES -> Color(0xE8211F24)
         DeckSkin.STUDIO -> Color(0xF20C0C10)
         DeckSkin.OBSIDIAN -> Color(0xB80A0A12)
+    }
+
+    val bpmBg by animateColorAsState(
+        if (audio.isBeat) Color(0x4005D9E8) else Color(0x66000000),
+        label = "bpmFlash"
+    )
+
+    if (isLandscape) {
+        // Ultra-slim 1-row Landscape Header (~42dp) so zero elements overlap the deck!
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(headerBg)
+                .border(width = 0.5.dp, color = Color.White.copy(alpha = 0.08f))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_vibeamp_logo),
+                    contentDescription = "VibeAmp",
+                    modifier = Modifier.size(18.dp).clip(RoundedCornerShape(4.dp))
+                )
+                Text(
+                    text = "VIBEAMP",
+                    color = if (ui.deckSkin == DeckSkin.SONY_ES) Color(0xFFE9CFA0) else Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.2.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(bpmBg)
+                        .border(0.75.dp, if (audio.isBeat) Color(0xFF05D9E8) else Color.White.copy(alpha = 0.1f), CircleShape)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Box(Modifier.size(4.dp).clip(CircleShape).background(Color(0xFF05D9E8)))
+                    Text("${audio.bpm}", color = Color(0xFF05D9E8), fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(Color(0x66000000))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                ui.enabledVisualizers.forEach { mode ->
+                    val selected = mode == ui.visualizerMode
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) Color(0xE01C1C2A) else Color.Transparent)
+                            .border(
+                                width = if (selected) 0.75.dp else 0.dp,
+                                color = if (selected) palette.primary.copy(alpha = 0.55f) else Color.Transparent,
+                                shape = CircleShape
+                            )
+                            .clickable { onSelectVisualizer(mode) }
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = mode.label,
+                            color = if (selected) Color.White else Color.White.copy(alpha = 0.65f),
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
+                HeaderIconButton(Icons.Rounded.AutoAwesome, "Auto-Vibe", ui.autoVibeEnabled, palette.primary, onToggleAutoVibe)
+                HeaderIconButton(Icons.Rounded.LibraryMusic, "Deck", ui.activeSheet == ActiveSheet.PLAYER, palette.primary, onOpenDeck)
+                HeaderIconButton(Icons.Rounded.Equalizer, "10-Band EQ", eqState.enabled || ui.activeSheet == ActiveSheet.EQ, palette.primary, onOpenEq)
+                HeaderIconButton(Icons.Rounded.BarChart, "Vibe Log", ui.activeSheet == ActiveSheet.VIBE_LOG, palette.primary, onOpenVibeLog)
+                HeaderIconButton(Icons.Rounded.ViewAgenda, "Layout", ui.layoutMode == com.vibeamp.android.model.LayoutMode.DOCKED, palette.primary, onToggleLayout)
+                HeaderIconButton(Icons.Rounded.Settings, "Settings", ui.activeSheet == ActiveSheet.SETTINGS, palette.primary, onOpenSettings)
+            }
+        }
+        return
     }
 
     Column(
@@ -136,10 +227,6 @@ fun VibeTopHeader(
                     letterSpacing = 1.4.sp
                 )
                 // Live BPM Metronome Pill
-                val bpmBg by animateColorAsState(
-                    if (audio.isBeat) Color(0x4005D9E8) else Color(0x66000000),
-                    label = "bpmFlash"
-                )
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
@@ -349,6 +436,7 @@ fun FloatingObsidianDeck(
     vuStyle: VuStyle,
     currentPositionMs: Long,
     floatingStyle: Boolean,
+    isCompactLandscape: Boolean = false,
     onPrev: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -369,7 +457,135 @@ fun FloatingObsidianDeck(
         else -> Color.White.copy(alpha = 0.13f)
     }
 
-    val shape = if (floatingStyle) RoundedCornerShape(22.dp) else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val shape = if (floatingStyle) RoundedCornerShape(if (isCompactLandscape) 18.dp else 22.dp) else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+
+    if (isCompactLandscape) {
+        // Sleek wide Horizontal Console (~118dp tall) — NEVER overlaps top header or preset capsule in Landscape!
+        Column(
+            modifier = modifier
+                .widthIn(max = 660.dp)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(cardBg)
+                .border(1.dp, cardBorder, shape)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Compact Album Art
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFF1A1A28))
+                        .border(0.75.dp, palette.primary.copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = track.artwork
+                    if (bmp != null) {
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = track.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White.copy(0.45f), modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                // Title & Artist + Source
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = track.title,
+                            color = if (skin == DeckSkin.WINAMP) Color(0xFF39FF14) else Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = track.sourceAppLabel,
+                            color = palette.vibrant,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Text(
+                        text = track.artist,
+                        color = Color.White.copy(alpha = 0.70f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Inline Transport Controls + Lyrics Button
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(0.09f)).clickable(onClick = onPrev),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Box(
+                        modifier = Modifier.size(38.dp).clip(CircleShape).background(Color.White).clickable(onClick = onPlayPause),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (track.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play/Pause",
+                            tint = Color(0xFF07070B),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(0.09f)).clickable(onClick = onNext),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(0.08f))
+                            .border(0.75.dp, Color.White.copy(0.12f), CircleShape)
+                            .clickable(onClick = onOpenLyrics),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Lyrics, contentDescription = "Synced Lyrics", tint = Color.White.copy(0.85f), modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+
+            // Sleek hairline progress bar
+            if (track.durationMs > 1000L) {
+                val fraction = (currentPositionMs.toFloat() / track.durationMs.toFloat()).coerceIn(0f, 1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(formatDurationMs(currentPositionMs), color = Color.White.copy(0.55f), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                    ObsidianProgressScrubber(
+                        fraction = fraction,
+                        accent = palette.primary,
+                        vibrant = palette.vibrant,
+                        onSeekFraction = { f -> onSeekMs((f * track.durationMs).toLong()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(formatDurationMs(track.durationMs), color = Color.White.copy(0.55f), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+
+            // Compact Stereo LED VU Strip
+            StereoLedVuPanel(audio = audio, vuStyle = vuStyle, compact = true, onClick = onToggleVuStyle)
+        }
+        return
+    }
 
     Column(
         modifier = modifier
@@ -569,33 +785,36 @@ fun FloatingObsidianDeck(
 fun StereoLedVuPanel(
     audio: AudioFrame,
     vuStyle: VuStyle,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(if (compact) 8.dp else 10.dp))
             .background(Color(0x8806060C))
-            .border(0.75.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(10.dp))
+            .border(0.75.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(if (compact) 8.dp else 10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 7.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)
     ) {
-        VuChannelRow("L", audio.rmsLeft, audio.peakLeft, vuStyle)
-        VuChannelRow("R", audio.rmsRight, audio.peakRight, vuStyle)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 48.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            listOf("-40", "-20", "-12", "-6", "-3", "0 dB").forEach { tick ->
-                Text(tick, color = Color.White.copy(0.38f), fontSize = 7.5.sp, fontFamily = FontFamily.Monospace)
+        VuChannelRow("L", audio.rmsLeft, audio.peakLeft, vuStyle, compact)
+        VuChannelRow("R", audio.rmsRight, audio.peakRight, vuStyle, compact)
+        if (!compact) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 48.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                listOf("-40", "-20", "-12", "-6", "-3", "0 dB").forEach { tick ->
+                    Text(tick, color = Color.White.copy(0.38f), fontSize = 7.5.sp, fontFamily = FontFamily.Monospace)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun VuChannelRow(label: String, rms: Float, peak: Float, vuStyle: VuStyle) {
+private fun VuChannelRow(label: String, rms: Float, peak: Float, vuStyle: VuStyle, compact: Boolean = false) {
     val db = if (rms <= 0.0002f) Float.NEGATIVE_INFINITY else 20f * log10(rms)
     val peakDb = if (peak <= 0.0002f) Float.NEGATIVE_INFINITY else 20f * log10(peak)
     val pct = if (db == Float.NEGATIVE_INFINITY || db < -40f) 0f else ((db + 40f) / 40f).coerceIn(0f, 1f)
@@ -607,11 +826,11 @@ private fun VuChannelRow(label: String, rms: Float, peak: Float, vuStyle: VuStyl
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Text(label, color = Color.White.copy(0.55f), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.width(12.dp))
+        Text(label, color = Color.White.copy(0.55f), fontSize = if (compact) 8.5.sp else 9.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.width(12.dp))
         Canvas(
             modifier = Modifier
                 .weight(1f)
-                .height(9.dp)
+                .height(if (compact) 6.dp else 9.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(Color(0xFF0E0E18))
         ) {

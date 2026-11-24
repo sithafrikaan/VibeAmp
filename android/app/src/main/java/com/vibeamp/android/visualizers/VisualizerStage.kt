@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -31,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -128,16 +130,24 @@ fun VisualizerStage(
                 touchX = touchX,
                 touchY = touchY
             )
+        } else if (mode == VisualizerMode.HALO_REACTOR) {
+            HaloReactorCanvas(
+                track = track,
+                audio = audio,
+                palette = palette,
+                isImmersive = isImmersive,
+                hudVisible = hudVisible
+            )
+        } else if (mode == VisualizerMode.AURORA_SILK) {
+            AuroraSilkCanvas(audio = audio, palette = palette)
         } else if (mode == VisualizerMode.SPECTRUM_LED) {
             SpectrumLedCanvas(audio = audio, palette = palette, isImmersive = isImmersive, hudVisible = hudVisible)
         } else if (mode == VisualizerMode.CRT_SCOPE) {
             CrtOscilloscopeCanvas(audio = audio, palette = palette, isImmersive = isImmersive, hudVisible = hudVisible)
-        } else if (mode == VisualizerMode.PARTICLE_VORTEX) {
-            ParticleVortexCanvas(audio = audio, palette = palette, touchX = touchX, touchY = touchY)
         } else if (mode == VisualizerMode.MATRIX_RAIN) {
-            MatrixRainCanvas(audio = audio, palette = palette)
+            MatrixRainCanvas(audio = audio)
         } else if (mode == VisualizerMode.ART_FOCUS) {
-            ArtFocusStage(track = track, audio = audio, palette = palette, isImmersive = isImmersive)
+            ArtFocusStage(track = track, audio = audio, palette = palette, isImmersive = isImmersive, hudVisible = hudVisible)
         } else if (mode == VisualizerMode.SYNCED_LYRICS) {
             SyncedLyricsStage(
                 lyrics = lyrics,
@@ -145,6 +155,7 @@ fun VisualizerStage(
                 currentPositionMs = currentPositionMs,
                 palette = palette,
                 audio = audio,
+                onTapStage = onTapStage,
                 onSeekLyricMs = onSeekLyricMs
             )
         }
@@ -476,115 +487,563 @@ private fun CrtOscilloscopeCanvas(
     }
 }
 
-private data class VortexParticle(
-    var angle: Float,
-    val baseRadius: Float,
-    val speed: Float,
-    val size: Float,
-    val bandIdx: Int,
-    val useVibrant: Boolean
+// =============================================================================
+// NEW FLAGSHIP VISUALIZER #1: HALO — 3D RADIAL AUDIO REACTOR & BEAT SHOCKWAVES
+// =============================================================================
+private data class BeatShockwave(
+    var radiusFraction: Float = 0.22f,
+    var alpha: Float = 0f,
+    var useVibrant: Boolean = true
 )
 
 @Composable
-private fun ParticleVortexCanvas(audio: AudioFrame, palette: VibePalette, touchX: Float, touchY: Float) {
-    val particles = remember {
-        List(160) { i ->
-            VortexParticle(
-                angle = Random.nextFloat() * 6.283f,
-                baseRadius = 0.08f + Random.nextFloat() * 0.44f,
-                speed = (0.4f + Random.nextFloat() * 1.1f) * if (i % 2 == 0) 1f else -1f,
-                size = 3f + Random.nextFloat() * 5.5f,
-                bandIdx = i % 24,
-                useVibrant = i % 2 == 0
+private fun HaloReactorCanvas(
+    track: TrackInfo,
+    audio: AudioFrame,
+    palette: VibePalette,
+    isImmersive: Boolean,
+    hudVisible: Boolean
+) {
+    val smoothedBars = remember { FloatArray(64) }
+    val peakBars = remember { FloatArray(64) }
+    val shockwaves = remember { Array(6) { BeatShockwave() } }
+    var nextWaveIdx by remember { mutableIntStateOf(0) }
+    var lastBeatTimeMs by remember { mutableLongStateOf(0L) }
+    var lastBass by remember { mutableFloatStateOf(0f) }
+
+    val centerYRatio by animateFloatAsState(
+        targetValue = if (isImmersive && hudVisible) 0.42f else 0.50f,
+        animationSpec = tween(260),
+        label = "haloCenter"
+    )
+
+    val artBitmap = remember(track.artwork) { track.artwork?.asImageBitmap() }
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF040409))) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val cy = h * centerYRatio
+            val minDim = size.minDimension
+            val bass = audio.bass
+            val mid = audio.mid
+            val treble = audio.treble
+            val ft = audio.flowTime
+
+            // Trigger expanding shockwave rings on sharp bass kicks / beat events
+            val nowMs = System.currentTimeMillis()
+            val bassJump = bass - lastBass
+            lastBass = bass
+            if ((audio.isBeat || bassJump > 0.14f) && bass > 0.20f && (nowMs - lastBeatTimeMs) > 220L) {
+                lastBeatTimeMs = nowMs
+                val sw = shockwaves[nextWaveIdx % shockwaves.size]
+                sw.radiusFraction = 0.23f
+                sw.alpha = (0.72f + bass * 0.28f).coerceAtMost(1f)
+                sw.useVibrant = nextWaveIdx % 2 == 0
+                nextWaveIdx++
+            }
+
+            // 1. Deep Ambient Radial Halo Glow (pulsing with subwoofer bass)
+            val ambientR = minDim * (0.48f + bass * 0.18f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        palette.primary.copy(alpha = 0.34f + bass * 0.28f),
+                        palette.secondary.copy(alpha = 0.14f + mid * 0.12f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = ambientR
+                ),
+                radius = ambientR,
+                center = Offset(cx, cy)
+            )
+
+            // 2. Expanding Beat Shockwave Rings
+            for (sw in shockwaves) {
+                if (sw.alpha > 0.01f) {
+                    sw.radiusFraction += 0.012f + bass * 0.010f
+                    sw.alpha *= 0.94f
+                    val r = minDim * sw.radiusFraction
+                    val col = if (sw.useVibrant) palette.vibrant else palette.tertiary
+                    drawCircle(
+                        color = col.copy(alpha = sw.alpha * 0.28f),
+                        radius = r,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 14f)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = sw.alpha * 0.78f),
+                        radius = r,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2.6f)
+                    )
+                }
+            }
+
+            // 3. Orbiting High-Speed Light-Streak Comets
+            val orbitR = minDim * (0.37f + bass * 0.045f)
+            val cometCount = 8
+            for (c in 0 until cometCount) {
+                val speed = (if (c % 2 == 0) 0.55f else -0.42f) * (1f + mid * 0.6f)
+                val baseAngleDeg = ((ft * speed * 52f + c * (360f / cometCount)) % 360f)
+                val sweepDeg = 18f + treble * 26f
+                val rOffset = orbitR + (c % 3) * minDim * 0.035f
+                val arcCol = if (c % 2 == 0) palette.vibrant else palette.tertiary
+                drawArc(
+                    color = arcCol.copy(alpha = 0.24f + treble * 0.35f),
+                    startAngle = baseAngleDeg,
+                    sweepAngle = sweepDeg,
+                    useCenter = false,
+                    topLeft = Offset(cx - rOffset, cy - rOffset),
+                    size = Size(rOffset * 2f, rOffset * 2f),
+                    style = Stroke(width = 5f, cap = StrokeCap.Round)
+                )
+            }
+
+            // 4. 64-Bar Mirrored Radial Spectrum Ring (instantaneous audio lock!)
+            val barCount = 64
+            val baseR = minDim * (0.215f + bass * 0.032f)
+            val maxSpike = minDim * 0.21f
+            val bands = audio.bands24
+
+            for (i in 0 until barCount) {
+                // Mirror left/right halves smoothly for hypnotic symmetry
+                val sym = if (i < barCount / 2) i else (barCount - 1 - i)
+                val bandF = (sym.toFloat() / (barCount / 2f)) * (bands.size - 1)
+                val b0 = bandF.toInt().coerceIn(0, bands.lastIndex)
+                val b1 = (b0 + 1).coerceIn(0, bands.lastIndex)
+                val frac = bandF - b0
+                val rawE = (bands[b0] * (1f - frac) + bands[b1] * frac).coerceIn(0f, 1f)
+
+                // Fast attack, graceful release
+                val cur = smoothedBars[i]
+                val next = if (rawE > cur) cur + (rawE - cur) * 0.58f else cur + (rawE - cur) * 0.18f
+                smoothedBars[i] = next
+                if (next >= peakBars[i]) peakBars[i] = next else peakBars[i] = (peakBars[i] - 0.012f).coerceAtLeast(0f)
+
+                val angleRad = ((i.toFloat() / barCount) * 2.0 * Math.PI - Math.PI * 0.5 + ft * 0.08).toFloat()
+                val cosA = cos(angleRad)
+                val sinA = sin(angleRad)
+
+                val spikeOut = (0.04f + next * 0.96f) * maxSpike
+                val spikeIn = next * minDim * 0.028f
+
+                val startX = cx + cosA * (baseR - spikeIn)
+                val startY = cy + sinA * (baseR - spikeIn)
+                val endX = cx + cosA * (baseR + spikeOut)
+                val endY = cy + sinA * (baseR + spikeOut)
+
+                val tColor = sym.toFloat() / (barCount / 2f)
+                val barColor = Color(
+                    red = palette.primary.red * (1f - tColor) + palette.vibrant.red * tColor,
+                    green = palette.primary.green * (1f - tColor) + palette.vibrant.green * tColor,
+                    blue = palette.primary.blue * (1f - tColor) + palette.vibrant.blue * tColor,
+                    alpha = 1f
+                )
+
+                // Soft bloom stroke + crisp inner neon stroke
+                drawLine(barColor.copy(alpha = 0.28f), Offset(startX, startY), Offset(endX, endY), strokeWidth = 10f, cap = StrokeCap.Round)
+                drawLine(barColor.copy(alpha = 0.95f), Offset(startX, startY), Offset(endX, endY), strokeWidth = 4.2f, cap = StrokeCap.Round)
+
+                // Floating white-hot peak dot
+                val peakR = baseR + (0.04f + peakBars[i] * 0.96f) * maxSpike + 6f
+                drawCircle(
+                    color = Color.White.copy(alpha = (0.4f + peakBars[i] * 0.6f).coerceIn(0f, 1f)),
+                    radius = 2.4f,
+                    center = Offset(cx + cosA * peakR, cy + sinA * peakR)
+                )
+            }
+
+            // 5. Crisp Glowing Reactor Bezel Ring
+            drawCircle(
+                color = palette.vibrant.copy(alpha = 0.35f + bass * 0.45f),
+                radius = baseR,
+                center = Offset(cx, cy),
+                style = Stroke(width = 8f)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.85f),
+                radius = baseR,
+                center = Offset(cx, cy),
+                style = Stroke(width = 2f)
+            )
+        }
+
+        // Centerpiece Circular Album Art (or Glowing Core) sized to minDimension so Portrait AND Landscape match the ring!
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val minD = minOf(maxWidth, maxHeight)
+            val artSize = minD * 0.40f
+            val yOffset = maxHeight * centerYRatio - artSize * 0.5f
+            val xOffset = maxWidth * 0.5f - artSize * 0.5f
+            val pulse = 1.0f + audio.bass * 0.10f
+
+            Box(
+                modifier = Modifier
+                    .padding(start = xOffset.coerceAtLeast(0.dp), top = yOffset.coerceAtLeast(0.dp))
+                    .size(artSize)
+                    .graphicsLayer {
+                        scaleX = pulse
+                        scaleY = pulse
+                    }
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(palette.vibrant.copy(alpha = 0.65f), palette.primary.copy(alpha = 0.35f), Color(0xFF0A0A12))
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (artBitmap != null) {
+                    Image(
+                        bitmap = artBitmap,
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+// =============================================================================
+// NEW FLAGSHIP VISUALIZER #2: AURORA — VOLUMETRIC SILK NORTHERN LIGHTS
+// =============================================================================
+private data class AuroraStar(val xFrac: Float, val yFrac: Float, val radius: Float, val phase: Float)
+
+@Composable
+private fun AuroraSilkCanvas(audio: AudioFrame, palette: VibePalette) {
+    val stars = remember {
+        List(70) {
+            AuroraStar(
+                xFrac = Random.nextFloat(),
+                yFrac = Random.nextFloat() * 0.72f,
+                radius = 1.2f + Random.nextFloat() * 2.4f,
+                phase = Random.nextFloat() * 6.283f
+            )
+        }
+    }
+    val smoothBands = remember { FloatArray(24) }
+
+    Canvas(Modifier.fillMaxSize().background(Color(0xFF03040A))) {
+        val w = size.width
+        val h = size.height
+        val ft = audio.flowTime
+        val bass = audio.bass
+        val mid = audio.mid
+        val treble = audio.treble
+
+        // Smooth bands gently so silk ribbons flow like liquid northern lights
+        for (i in 0 until 24) {
+            val target = audio.bands24[i].coerceIn(0f, 1f)
+            smoothBands[i] += (target - smoothBands[i]) * 0.22f
+        }
+
+        // Deep OLED Night Sky subtle top gradient
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.0f to Color(0xFF050814),
+                0.55f to Color(0xFF03050C),
+                1.0f to Color(0xFF020206)
+            )
+        )
+
+        // Twinkling starfield responding to treble sparkle
+        for (st in stars) {
+            val tw = 0.35f + 0.65f * (0.5f + 0.5f * sin(ft * 2.4f + st.phase))
+            val alpha = (tw * (0.35f + treble * 0.65f)).coerceIn(0.08f, 0.95f)
+            drawCircle(
+                color = Color.White.copy(alpha = alpha),
+                radius = st.radius * (1f + treble * 0.35f),
+                center = Offset(st.xFrac * w, st.yFrac * h)
+            )
+        }
+
+        // 6 Volumetric Silk Northern-Light Ribbons sculpted by real FFT bands
+        val ribbonColors = listOf(
+            Color(0xFF00F5D4), // Aurora Emerald-Cyan
+            palette.tertiary,
+            palette.primary,
+            Color(0xFF7B2CBF), // Deep Borealis Violet
+            palette.vibrant,
+            palette.secondary
+        )
+
+        val ribbonCount = 6
+        val pts = 40
+        val stepX = w / (pts - 1).toFloat()
+
+        for (r in 0 until ribbonCount) {
+            val baseColor = ribbonColors[r % ribbonColors.size]
+            val yAnchor = h * (0.28f + r * 0.105f)
+            val speed = 0.65f + r * 0.18f
+            val freq = 2.4f + r * 0.55f
+            val ribbonH = h * (0.19f + bass * 0.11f + (r % 2) * 0.05f)
+
+            val topPath = Path()
+            val fillPath = Path()
+            val ys = FloatArray(pts)
+
+            for (i in 0 until pts) {
+                val u = i.toFloat() / (pts - 1)
+                val bandIdx = ((u * 23f).toInt() + r * 3) % 24
+                val e = smoothBands[bandIdx]
+                val env = kotlin.math.sin(u * Math.PI).toFloat() // smooth taper at edges
+                val wave1 = sin(u * freq * 3.14159f + ft * speed + r * 1.3f)
+                val wave2 = cos(u * (freq * 1.8f) * 3.14159f - ft * (speed * 0.72f) + r * 2.1f)
+                val audioLift = (e * h * 0.16f + bass * h * 0.055f) * (0.35f + 0.65f * env)
+                val y = yAnchor + (wave1 * 34f + wave2 * 22f) * (0.7f + mid * 0.9f) - audioLift
+                ys[i] = y
+            }
+
+            // Build smooth quadratic curves for both luminous top filament & downward volumetric curtain
+            topPath.moveTo(0f, ys[0])
+            fillPath.moveTo(0f, ys[0])
+            for (i in 1 until pts) {
+                val px = (i - 1) * stepX
+                val py = ys[i - 1]
+                val x = i * stepX
+                val y = ys[i]
+                val mx = (px + x) * 0.5f
+                val my = (py + y) * 0.5f
+                topPath.quadraticTo(px, py, mx, my)
+                fillPath.quadraticTo(px, py, mx, my)
+            }
+            topPath.lineTo(w, ys[pts - 1])
+            fillPath.lineTo(w, ys[pts - 1])
+            fillPath.lineTo(w, yAnchor + ribbonH)
+            fillPath.lineTo(0f, yAnchor + ribbonH)
+            fillPath.close()
+
+            // Volumetric vertical light curtain
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    0.0f to baseColor.copy(alpha = (0.34f + bass * 0.24f).coerceAtMost(0.65f)),
+                    0.45f to baseColor.copy(alpha = 0.14f + mid * 0.10f),
+                    1.0f to Color.Transparent,
+                    startY = yAnchor - h * 0.18f,
+                    endY = yAnchor + ribbonH
+                )
+            )
+
+            // Razor-sharp glowing silk edge filament (2-pass halo + crisp rim)
+            drawPath(
+                path = topPath,
+                color = baseColor.copy(alpha = 0.35f + treble * 0.35f),
+                style = Stroke(width = 14f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = topPath,
+                color = Color.White.copy(alpha = 0.55f + treble * 0.40f),
+                style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+    }
+}
+
+// =============================================================================
+// REBUILT AUTHENTIC MOVIE-ACCURATE MATRIX KATAKANA DIGITAL RAIN
+// =============================================================================
+private const val MATRIX_GLYPHS =
+    "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789:=*+-<>¦｜"
+
+private class MatrixStream(
+    var headRow: Float,
+    val speed: Float,
+    val trailLen: Int,
+    val isForeground: Boolean,
+    val glyphs: IntArray
+)
+
+@Composable
+private fun MatrixRainCanvas(audio: AudioFrame) {
+    val bgCols = 38
+    val fgCols = 24
+    val maxRows = 72
+
+    val bgStreams = remember {
+        Array(bgCols) {
+            MatrixStream(
+                headRow = Random.nextFloat() * maxRows,
+                speed = 0.24f + Random.nextFloat() * 0.26f,
+                trailLen = 12 + Random.nextInt(12),
+                isForeground = false,
+                glyphs = IntArray(maxRows) { Random.nextInt(MATRIX_GLYPHS.length) }
+            )
+        }
+    }
+    val fgStreams = remember {
+        Array(fgCols) {
+            MatrixStream(
+                headRow = Random.nextFloat() * maxRows,
+                speed = 0.48f + Random.nextFloat() * 0.52f,
+                trailLen = 16 + Random.nextInt(14),
+                isForeground = true,
+                glyphs = IntArray(maxRows) { Random.nextInt(MATRIX_GLYPHS.length) }
             )
         }
     }
 
-    Canvas(Modifier.fillMaxSize().background(Color(0xFF05050A))) {
-        val cx = size.width * 0.5f
-        val cy = size.height * 0.5f
-        val minDim = size.minDimension
-        val bass = audio.bass
-        val ft = audio.flowTime
-
-        // Central glowing singularity core
-        val coreR = minDim * (0.09f + bass * 0.08f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(palette.vibrant.copy(alpha = 0.55f + bass * 0.35f), palette.primary.copy(alpha = 0.15f), Color.Transparent),
-                center = Offset(cx, cy),
-                radius = coreR * 2.4f
-            ),
-            radius = coreR * 2.4f,
-            center = Offset(cx, cy)
-        )
-
-        for (p in particles) {
-            val e = audio.bands24.getOrElse(p.bandIdx) { bass }
-            val a = p.angle + ft * p.speed * 0.55f
-            val r = p.baseRadius * minDim * (1f + bass * 0.32f + e * 0.25f)
-            var px = cx + cos(a) * r
-            var py = cy + sin(a) * r * 0.72f
-
-            // Touch gravitational pull
-            val dx = touchX - px
-            val dy = touchY - py
-            val distSq = dx * dx + dy * dy
-            if (distSq in 10f..(minDim * 0.38f * minDim * 0.38f)) {
-                val dist = kotlin.math.sqrt(distSq)
-                val pull = (1f - dist / (minDim * 0.38f)) * 42f
-                px += (dx / dist) * pull
-                py += (dy / dist) * pull
-            }
-
-            val c = if (p.useVibrant) palette.vibrant else palette.primary
-            val rad = p.size * (1f + e * 1.2f)
-            drawCircle(c.copy(alpha = 0.22f), radius = rad * 2.4f, center = Offset(px, py))
-            drawCircle(c.copy(alpha = 0.85f), radius = rad, center = Offset(px, py))
+    val bgPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            textAlign = android.graphics.Paint.Align.CENTER
         }
     }
-}
+    val fgPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
+    val headGlowPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(95, 0, 255, 70)
+        }
+    }
 
-@Composable
-private fun MatrixRainCanvas(audio: AudioFrame, palette: VibePalette) {
-    val colCount = 26
-    val drops = remember { FloatArray(colCount) { Random.nextFloat() * 30f } }
-    val speeds = remember { FloatArray(colCount) { 0.45f + Random.nextFloat() * 0.85f } }
+    var lastTickFlow by remember { mutableFloatStateOf(0f) }
 
-    Canvas(Modifier.fillMaxSize().background(Color(0xFF040508))) {
-        val colW = size.width / colCount
-        val cellH = 28f
-        val ft = audio.flowTime
+    Canvas(Modifier.fillMaxSize().background(Color(0xFF010402))) {
+        val w = size.width
+        val h = size.height
         val bass = audio.bass
+        val treble = audio.treble
+        val ft = audio.flowTime
+        val dt = ((ft - lastTickFlow).coerceIn(0f, 0.12f)).let { if (it <= 0f) 0.016f else it }
+        lastTickFlow = ft
 
-        for (c in 0 until colCount) {
-            val yHead = ((drops[c] + ft * speeds[c] * 10f) % ((size.height / cellH) + 12f)) * cellH
-            for (t in 0..8) {
-                val y = yHead - t * cellH
-                if (y < -cellH || y > size.height + cellH) continue
-                val alpha = if (t == 0) 0.95f else ((1f - t / 9f) * (0.55f + bass * 0.35f)).coerceIn(0.05f, 0.9f)
-                val color = if (t == 0) Color.White else palette.primary.copy(alpha = alpha)
-                val x = c * colW + colW * 0.28f
-                val w = colW * (if (t == 0) 0.45f else 0.36f)
-                val h = cellH * 0.62f
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(x, y),
-                    size = Size(w, h),
-                    cornerRadius = CornerRadius(3f, 3f)
+        // Subtle CRT green ambient floor haze on bass hits
+        if (bass > 0.08f) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.65f to Color(0xFF00240A).copy(alpha = bass * 0.25f),
+                    1.0f to Color(0xFF003B11).copy(alpha = bass * 0.35f)
                 )
+            )
+        }
+
+        drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+
+            // 1. Background Parallax Depth Layer (smaller, dimmer emerald streams)
+            val bgColW = w / bgCols
+            val bgCellH = (bgColW * 1.18f).coerceIn(22f, 40f)
+            val bgRowsOnScreen = (h / bgCellH).toInt() + 4
+            bgPaint.textSize = bgCellH * 0.86f
+
+            for (c in 0 until bgCols) {
+                val st = bgStreams[c]
+                val bandBoost = audio.bands24[c % 24]
+                st.headRow += dt * (st.speed * 16f + bass * 8f + bandBoost * 4f)
+                if (st.headRow - st.trailLen > bgRowsOnScreen) {
+                    st.headRow = -Random.nextFloat() * 14f
+                }
+
+                // Live character flickering
+                if (Random.nextFloat() < 0.08f + treble * 0.15f) {
+                    st.glyphs[Random.nextInt(maxRows)] = Random.nextInt(MATRIX_GLYPHS.length)
+                }
+
+                val headIdx = st.headRow.toInt()
+                val cx = (c + 0.5f) * bgColW
+                for (t in 0 until st.trailLen) {
+                    val row = headIdx - t
+                    if (row < 0 || row > bgRowsOnScreen) continue
+                    val y = row * bgCellH
+                    val fade = (1f - t.toFloat() / st.trailLen).coerceIn(0f, 1f)
+                    val alpha = (fade * fade * (105f + bass * 55f)).toInt().coerceIn(8, 165)
+                    bgPaint.color = android.graphics.Color.argb(alpha, 0, (130 + fade * 85).toInt(), 38)
+                    val ch = MATRIX_GLYPHS[st.glyphs[row % maxRows]].toString()
+                    nc.drawText(ch, cx, y, bgPaint)
+                }
+            }
+
+            // 2. Foreground Hero Layer (crisp bold Katakana, blinding white-mint lead glyph + bloom!)
+            val fgColW = w / fgCols
+            val fgCellH = (fgColW * 1.12f).coerceIn(30f, 54f)
+            val fgRowsOnScreen = (h / fgCellH).toInt() + 4
+            fgPaint.textSize = fgCellH * 0.90f
+
+            for (c in 0 until fgCols) {
+                val st = fgStreams[c]
+                val bandBoost = audio.bands24[(c * 2) % 24]
+                st.headRow += dt * (st.speed * 18f + bass * 13f + bandBoost * 7f)
+                if (st.headRow - st.trailLen > fgRowsOnScreen) {
+                    st.headRow = -Random.nextFloat() * 12f
+                }
+
+                // Mutate head + random mid-stream glyphs like live Matrix decoding
+                val headIdx = st.headRow.toInt()
+                if (headIdx in 0 until maxRows && Random.nextFloat() < 0.35f) {
+                    st.glyphs[headIdx % maxRows] = Random.nextInt(MATRIX_GLYPHS.length)
+                }
+                if (Random.nextFloat() < 0.12f + treble * 0.25f) {
+                    st.glyphs[Random.nextInt(maxRows)] = Random.nextInt(MATRIX_GLYPHS.length)
+                }
+
+                val cx = (c + 0.5f) * fgColW
+                for (t in 0 until st.trailLen) {
+                    val row = headIdx - t
+                    if (row < 0 || row > fgRowsOnScreen) continue
+                    val y = row * fgCellH
+                    val ch = MATRIX_GLYPHS[st.glyphs[row % maxRows]].toString()
+
+                    if (t == 0) {
+                        // Soft emerald bloom halo behind lead glyph
+                        headGlowPaint.alpha = (65 + (bass * 95).toInt()).coerceIn(65, 165)
+                        nc.drawCircle(cx, y - fgCellH * 0.30f, fgCellH * 0.62f, headGlowPaint)
+                        // Blinding white-mint lead character!
+                        fgPaint.color = android.graphics.Color.argb(255, 232, 255, 238)
+                        nc.drawText(ch, cx, y, fgPaint)
+                    } else if (t <= 2) {
+                        // Electric neon Matrix green right behind lead
+                        fgPaint.color = android.graphics.Color.argb(245, 70, 255, 115)
+                        nc.drawText(ch, cx, y, fgPaint)
+                    } else {
+                        val fade = (1f - t.toFloat() / st.trailLen).coerceIn(0f, 1f)
+                        val curve = fade * fade
+                        val alpha = (curve * (215f + bass * 40f)).toInt().coerceIn(10, 245)
+                        val g = (85 + fade * 170).toInt().coerceIn(85, 255)
+                        val b = (18 + fade * 45).toInt().coerceIn(18, 70)
+                        fgPaint.color = android.graphics.Color.argb(alpha, 0, g, b)
+                        nc.drawText(ch, cx, y, fgPaint)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ArtFocusStage(track: TrackInfo, audio: AudioFrame, palette: VibePalette, isImmersive: Boolean) {
+private fun ArtFocusStage(
+    track: TrackInfo,
+    audio: AudioFrame,
+    palette: VibePalette,
+    isImmersive: Boolean,
+    hudVisible: Boolean
+) {
     val pulseScale = 1.0f + (audio.bass * 0.12f)
+    val bottomPad by animateFloatAsState(
+        targetValue = if (isImmersive && hudVisible) 170f else 0f,
+        animationSpec = tween(260),
+        label = "artPad"
+    )
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = if (isImmersive) 170.dp else 0.dp),
+            .padding(bottom = bottomPad.dp),
         contentAlignment = Alignment.Center
     ) {
         UltraBlurBackdrop(audio = audio, palette = palette)
@@ -653,33 +1112,40 @@ private fun SyncedLyricsStage(
     currentPositionMs: Long,
     palette: VibePalette,
     audio: AudioFrame,
+    onTapStage: () -> Unit,
     onSeekLyricMs: (Long) -> Unit
 ) {
     val listState = rememberLazyListState()
     val hasSynced = remember(lyrics) { lyrics.any { it.timeMs != null } }
 
-    var activeIdx by remember { mutableIntStateOf(-1) }
+    var activeIdx by remember(lyrics) { mutableIntStateOf(-1) }
     val computedIdx = remember(lyrics, currentPositionMs) {
         if (!hasSynced) -1
         else {
             var idx = -1
             for (i in lyrics.indices) {
                 val t = lyrics[i].timeMs
-                if (t != null && t <= currentPositionMs + 180L) idx = i
-                else if (t != null && t > currentPositionMs + 180L) break
+                if (t != null && t <= currentPositionMs + 220L) idx = i
+                else if (t != null && t > currentPositionMs + 220L) break
             }
             idx
         }
     }
 
-    LaunchedEffect(computedIdx) {
-        if (computedIdx >= 0 && computedIdx != activeIdx) {
+    LaunchedEffect(computedIdx, lyrics) {
+        if (computedIdx >= 0 && computedIdx != activeIdx && !listState.isScrollInProgress) {
             activeIdx = computedIdx
             listState.animateScrollToItem((computedIdx - 2).coerceAtLeast(0))
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onTapStage() })
+            }
+    ) {
         UltraBlurBackdrop(audio = audio, palette = palette)
         if (lyrics.isEmpty()) {
             Column(
@@ -690,19 +1156,28 @@ private fun SyncedLyricsStage(
                 Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color.White.copy(alpha = 0.45f), modifier = Modifier.size(40.dp))
                 Text(
                     text = if (lyricsLoading) "Synchronizing lyrics via LRCLIB..." else "No synced lyrics found for this track",
-                    color = Color.White.copy(alpha = 0.60f),
+                    color = Color.White.copy(alpha = 0.70f),
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 12.dp)
+                )
+                Text(
+                    text = "Tap anywhere to show controls",
+                    color = Color.White.copy(alpha = 0.40f),
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
         } else {
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = 110.dp, bottom = 260.dp, start = 24.dp, end = 24.dp),
+                contentPadding = PaddingValues(top = 120.dp, bottom = 260.dp, start = 24.dp, end = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { onTapStage() })
+                    }
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()

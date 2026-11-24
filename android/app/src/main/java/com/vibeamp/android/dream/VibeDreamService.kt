@@ -53,7 +53,7 @@ class VibeDreamService : DreamService() {
     }
 
     private class VibeDreamCanvasView(context: Context) : View(context) {
-        private val shader: RuntimeShader = AgslShaders.createShaderForMode(VisualizerMode.OBSIDIAN_FLUID)
+        private val shader: RuntimeShader = AgslShaders.createAmbientWallpaperShader()
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = this@VibeDreamCanvasView.shader }
         private val veilPaint = Paint().apply { color = Color.argb(120, 4, 4, 8) }
 
@@ -105,9 +105,8 @@ class VibeDreamService : DreamService() {
             val palette = app.mediaRepository.activePalette.value
             val track = app.mediaRepository.trackInfo.value
 
-            AgslShaders.updateUniforms(
+            AgslShaders.updateAmbientWallpaperUniforms(
                 shader = shader,
-                mode = VisualizerMode.OBSIDIAN_FLUID,
                 width = w,
                 height = h,
                 audio = audio,

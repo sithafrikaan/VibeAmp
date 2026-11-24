@@ -17,10 +17,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +59,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,6 +123,7 @@ fun VibeActiveBottomSheet(
     onSetTheme: (ThemePaletteMode) -> Unit,
     onToggleVisualizerEnabled: (VisualizerMode) -> Unit,
     onSetAudioSource: (AudioCaptureSource) -> Unit,
+    onSetHudAutoHideSeconds: (Int) -> Unit,
     onToggleKeepScreenOn: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
@@ -139,7 +144,7 @@ fun VibeActiveBottomSheet(
         contentColor = Color.White,
         dragHandle = null
     ) {
-        if (ui.activeSheet == ActiveSheet.PRESETS) {
+        if (ui.activeSheet == ActiveSheet.PRESETS || ui.activeSheet == ActiveSheet.LYRICS) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -147,13 +152,22 @@ fun VibeActiveBottomSheet(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                PresetsSheetContent(
-                    ui = ui,
-                    palette = palette,
-                    onClose = onDismiss,
-                    onSelectPreset = onSelectMilkPreset,
-                    onToggleFav = onToggleFavMilkPreset
-                )
+                if (ui.activeSheet == ActiveSheet.PRESETS) {
+                    PresetsSheetContent(
+                        ui = ui,
+                        palette = palette,
+                        onClose = onDismiss,
+                        onSelectPreset = onSelectMilkPreset,
+                        onToggleFav = onToggleFavMilkPreset
+                    )
+                } else {
+                    LyricsSheetContent(
+                        ui = ui,
+                        palette = palette,
+                        onClose = onDismiss,
+                        onSeekMs = onSeekMs
+                    )
+                }
             }
         } else {
             Column(
@@ -206,6 +220,7 @@ fun VibeActiveBottomSheet(
                         onSetTheme = onSetTheme,
                         onToggleVisualizerEnabled = onToggleVisualizerEnabled,
                         onSetAudioSource = onSetAudioSource,
+                        onSetHudAutoHideSeconds = onSetHudAutoHideSeconds,
                         onToggleKeepScreenOn = onToggleKeepScreenOn,
                         onRequestAudioPermission = onRequestAudioPermission,
                         onOpenNotificationAccess = onOpenNotificationAccess,
@@ -669,33 +684,86 @@ private fun ColumnScope.PresetsSheetContent(
 }
 
 @Composable
-private fun LyricsSheetContent(
+private fun ColumnScope.LyricsSheetContent(
     ui: VibeUiState,
     palette: VibePalette,
     onClose: () -> Unit,
     onSeekMs: (Long) -> Unit
 ) {
-    SheetHeader("Synced Karaoke Lyrics", badge = if (ui.lyrics.any { it.timeMs != null }) "LRC SYNCED" else "LRCLIB", badgeGreen = ui.lyrics.isNotEmpty(), onClose = onClose)
+    val listState = rememberLazyListState()
+    val hasSynced = remember(ui.lyrics) { ui.lyrics.any { it.timeMs != null } }
+
+    val activeIdx = remember(ui.lyrics, ui.currentPositionMs) {
+        if (!hasSynced) -1
+        else {
+            var idx = -1
+            for (i in ui.lyrics.indices) {
+                val t = ui.lyrics[i].timeMs
+                if (t != null && t <= ui.currentPositionMs + 220L) idx = i
+                else if (t != null && t > ui.currentPositionMs + 220L) break
+            }
+            idx
+        }
+    }
+
+    // Smoothly auto-scroll to keep the active lyric centered as the track plays (pauses while user drags!)
+    LaunchedEffect(activeIdx, ui.lyrics) {
+        if (activeIdx >= 0 && !listState.isScrollInProgress) {
+            listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+        }
+    }
+
+    SheetHeader(
+        title = "Synced Karaoke Lyrics",
+        badge = if (hasSynced) "LRC AUTO-SYNC" else if (ui.lyricsLoading) "SYNCING..." else "LRCLIB",
+        badgeGreen = ui.lyrics.isNotEmpty(),
+        onClose = onClose
+    )
     if (ui.lyrics.isEmpty()) {
-        Text(
-            "No lyrics loaded yet. Play any track in Spotify, YouTube Music, Apple Music, or Tidal to fetch synchronized lyrics.",
-            color = Color.White.copy(0.6f),
-            fontSize = 12.5.sp
-        )
+        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Text(
+                text = if (ui.lyricsLoading) "Fetching synced lyrics via LRCLIB..." else "No lyrics found for this track yet. Play any track in Spotify, YouTube Music, Apple Music, or Tidal.",
+                color = Color.White.copy(0.65f),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
     } else {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            ui.lyrics.forEach { line ->
-                val active = line.timeMs != null && kotlin.math.abs(line.timeMs - ui.currentPositionMs) < 2500L
-                Text(
-                    text = line.text,
-                    fontSize = if (active) 17.sp else 14.sp,
-                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
-                    color = if (active) palette.vibrant else Color.White.copy(0.78f),
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            itemsIndexed(ui.lyrics) { index, line ->
+                val isActive = hasSynced && index == activeIdx
+                val isPast = hasSynced && index < activeIdx
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isActive) palette.primary.copy(alpha = 0.22f) else Color.Transparent)
+                        .border(
+                            width = if (isActive) 0.75.dp else 0.dp,
+                            color = if (isActive) palette.vibrant.copy(alpha = 0.6f) else Color.Transparent,
+                            shape = RoundedCornerShape(12.dp)
+                        )
                         .clickable(enabled = line.timeMs != null) { line.timeMs?.let(onSeekMs) }
-                        .padding(vertical = 2.dp)
-                )
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = line.text,
+                        fontSize = if (isActive) 18.sp else 14.5.sp,
+                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
+                        lineHeight = if (isActive) 24.sp else 20.sp,
+                        color = when {
+                            isActive -> Color.White
+                            isPast -> Color.White.copy(0.45f)
+                            else -> Color.White.copy(0.76f)
+                        }
+                    )
+                }
             }
         }
     }
@@ -713,6 +781,7 @@ private fun SettingsSheetContent(
     onSetTheme: (ThemePaletteMode) -> Unit,
     onToggleVisualizerEnabled: (VisualizerMode) -> Unit,
     onSetAudioSource: (AudioCaptureSource) -> Unit,
+    onSetHudAutoHideSeconds: (Int) -> Unit,
     onToggleKeepScreenOn: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
@@ -776,10 +845,20 @@ private fun SettingsSheetContent(
     )
 
     // 2. Landing Layout Mode (Immersive vs Docked)
-    Text("Layout Mode", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.8f))
+    Text("Layout Mode", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.85f))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LayoutMode.entries.forEach { m ->
             SmallPill(m.label, ui.layoutMode == m, palette.primary, Modifier.weight(1f)) { onSetLayout(m) }
+        }
+    }
+
+    // 2b. Immersive HUD Auto-Hide Timer (mirrors desktop VibeAmp!)
+    Text("Immersive Player Auto-Hide", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.85f))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(0 to "Off", 3 to "3s", 5 to "5s", 8 to "8s", 15 to "15s").forEach { (sec, lbl) ->
+            SmallPill(lbl, ui.hudAutoHideSeconds == sec, palette.primary, Modifier.weight(1f)) {
+                onSetHudAutoHideSeconds(sec)
+            }
         }
     }
 

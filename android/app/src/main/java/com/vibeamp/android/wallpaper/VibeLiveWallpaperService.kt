@@ -23,7 +23,7 @@ class VibeLiveWallpaperService : WallpaperService() {
     inner class VibeWallpaperEngine : Engine() {
 
         private val handler = Handler(Looper.getMainLooper())
-        private val shader: RuntimeShader = AgslShaders.createShaderForMode(VisualizerMode.OBSIDIAN_FLUID)
+        private val shader: RuntimeShader = AgslShaders.createAmbientWallpaperShader()
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.shader = this@VibeWallpaperEngine.shader
         }
@@ -81,9 +81,8 @@ class VibeLiveWallpaperService : WallpaperService() {
                 val audio = app.audioCaptureEngine.audioFrame.value
                 val palette = app.mediaRepository.activePalette.value
 
-                AgslShaders.updateUniforms(
+                AgslShaders.updateAmbientWallpaperUniforms(
                     shader = shader,
-                    mode = VisualizerMode.OBSIDIAN_FLUID,
                     width = w,
                     height = h,
                     audio = audio,
