@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibeamp.android.R
+import com.vibeamp.android.model.ArtStyle
 import com.vibeamp.android.model.AudioFrame
 import com.vibeamp.android.model.DeckSkin
 import com.vibeamp.android.model.EqState
@@ -104,9 +105,9 @@ fun VibeTopHeader(
     modifier: Modifier = Modifier
 ) {
     val headerBg = when (ui.deckSkin) {
-        DeckSkin.WINAMP -> Color(0xE81C1E2A)
-        DeckSkin.SONY_ES -> Color(0xE8211F24)
-        DeckSkin.STUDIO -> Color(0xF20C0C10)
+        DeckSkin.WINAMP -> Color(0xF21A1F2B)
+        DeckSkin.SONY_ES -> Color(0xF0252019)
+        DeckSkin.STUDIO -> Color(0xFA020204)
         DeckSkin.OBSIDIAN -> Color(0xB80A0A12)
     }
 
@@ -326,13 +327,14 @@ private fun HeaderIconButton(
 fun PresetOverlayHud(
     presetName: String,
     isFavorite: Boolean,
+    isShuffleEnabled: Boolean,
     isLocked: Boolean,
     autoCycleSeconds: Int,
     onOpenPresets: () -> Unit,
     onToggleFav: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onRandom: () -> Unit,
+    onToggleShuffle: () -> Unit,
     onCycleTimer: () -> Unit,
     onToggleLock: () -> Unit,
     modifier: Modifier = Modifier
@@ -376,10 +378,15 @@ fun PresetOverlayHud(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            HudMiniBtn(if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline, if (isFavorite) Color(0xFFFFD600) else Color.White.copy(0.8f), onToggleFav)
-            HudMiniBtn(Icons.Rounded.ChevronLeft, Color.White.copy(0.85f), onPrev)
-            HudMiniBtn(Icons.Rounded.ChevronRight, Color.White.copy(0.85f), onNext)
-            HudMiniBtn(Icons.Rounded.Shuffle, Color.White.copy(0.85f), onRandom)
+            HudMiniBtn(if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline, if (isFavorite) Color(0xFFFFD600) else Color.White.copy(0.8f), false, onToggleFav)
+            HudMiniBtn(Icons.Rounded.ChevronLeft, Color.White.copy(0.85f), false, onPrev)
+            HudMiniBtn(Icons.Rounded.ChevronRight, Color.White.copy(0.85f), false, onNext)
+            HudMiniBtn(
+                icon = Icons.Rounded.Shuffle,
+                tint = if (isShuffleEnabled) Color(0xFF05D9E8) else Color.White.copy(0.70f),
+                highlighted = isShuffleEnabled,
+                onClick = onToggleShuffle
+            )
 
             // Auto-cycle timer pill
             Row(
@@ -407,19 +414,73 @@ fun PresetOverlayHud(
                 }
             }
 
-            HudMiniBtn(if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen, if (isLocked) Color(0xFFFF5E3A) else Color.White.copy(0.8f), onToggleLock)
-            HudMiniBtn(Icons.Rounded.Search, Color.White.copy(0.85f), onOpenPresets)
+            HudMiniBtn(if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen, if (isLocked) Color(0xFFFF5E3A) else Color.White.copy(0.8f), isLocked, onToggleLock)
+            HudMiniBtn(Icons.Rounded.Search, Color.White.copy(0.85f), false, onOpenPresets)
         }
     }
 }
 
 @Composable
-private fun HudMiniBtn(icon: ImageVector, tint: Color, onClick: () -> Unit) {
+private fun HudMiniBtn(icon: ImageVector, tint: Color, highlighted: Boolean = false, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onClick),
+        modifier = Modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(if (highlighted) tint.copy(alpha = 0.22f) else Color.Transparent)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+    }
+}
+
+/**
+ * Floating 1-Tap Art Mode Toggle Capsule (Halo Ring vs Classic Art)
+ */
+@Composable
+fun ArtStyleToggleHud(
+    artStyle: ArtStyle,
+    accent: Color,
+    onSelectStyle: (ArtStyle) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color(0x990A0A12))
+                .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            ArtStyle.entries.forEach { st ->
+                val selected = st == artStyle
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) accent.copy(alpha = 0.28f) else Color.Transparent)
+                        .border(
+                            width = if (selected) 0.75.dp else 0.dp,
+                            color = if (selected) accent else Color.Transparent,
+                            shape = CircleShape
+                        )
+                        .clickable { onSelectStyle(st) }
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = st.label,
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.65f),
+                        fontSize = 10.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -446,18 +507,40 @@ fun FloatingObsidianDeck(
     modifier: Modifier = Modifier
 ) {
     val cardBg = when (skin) {
-        DeckSkin.WINAMP -> Color(0xEB151822)
-        DeckSkin.SONY_ES -> Color(0xEB1D1C21)
-        DeckSkin.STUDIO -> Color(0xF5111116)
+        DeckSkin.WINAMP -> Color(0xF51A1F2C)
+        DeckSkin.SONY_ES -> Color(0xF2272119)
+        DeckSkin.STUDIO -> Color(0xFC020204)
         DeckSkin.OBSIDIAN -> if (floatingStyle) Color(0xD40F0F18) else Color(0xE00C0C14)
     }
     val cardBorder = when (skin) {
-        DeckSkin.SONY_ES -> Color(0x40E2C696)
-        DeckSkin.WINAMP -> Color(0x3039FF14)
-        else -> Color.White.copy(alpha = 0.13f)
+        DeckSkin.SONY_ES -> Color(0x99E5C994)
+        DeckSkin.WINAMP -> Color(0xBB39FF14)
+        DeckSkin.STUDIO -> Color.White.copy(alpha = 0.08f)
+        DeckSkin.OBSIDIAN -> Color.White.copy(alpha = 0.14f)
+    }
+    val cardBorderWidth = when (skin) {
+        DeckSkin.WINAMP -> 1.6.dp
+        DeckSkin.SONY_ES -> 1.25.dp
+        else -> 1.dp
+    }
+    val playBtnBg = when (skin) {
+        DeckSkin.WINAMP -> Color(0xFF39FF14)
+        DeckSkin.SONY_ES -> Color(0xFFE6C88F)
+        DeckSkin.STUDIO -> Color(0xFFEDEDFA)
+        DeckSkin.OBSIDIAN -> Color.White
+    }
+    val titleColor = when (skin) {
+        DeckSkin.WINAMP -> Color(0xFF39FF14)
+        DeckSkin.SONY_ES -> Color(0xFFF3DEC0)
+        else -> Color.White
     }
 
-    val shape = if (floatingStyle) RoundedCornerShape(if (isCompactLandscape) 18.dp else 22.dp) else RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val cornerRadius = when {
+        skin == DeckSkin.WINAMP -> 6.dp
+        isCompactLandscape -> 18.dp
+        else -> 22.dp
+    }
+    val shape = if (floatingStyle) RoundedCornerShape(cornerRadius) else RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
 
     if (isCompactLandscape) {
         // Sleek wide Horizontal Console (~118dp tall) — NEVER overlaps top header or preset capsule in Landscape!
@@ -467,7 +550,7 @@ fun FloatingObsidianDeck(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(cardBg)
-                .border(1.dp, cardBorder, shape)
+                .border(cardBorderWidth, cardBorder, shape)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -531,7 +614,7 @@ fun FloatingObsidianDeck(
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     Box(
-                        modifier = Modifier.size(38.dp).clip(CircleShape).background(Color.White).clickable(onClick = onPlayPause),
+                        modifier = Modifier.size(38.dp).clip(CircleShape).background(playBtnBg).clickable(onClick = onPlayPause),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -592,7 +675,7 @@ fun FloatingObsidianDeck(
             .fillMaxWidth()
             .clip(shape)
             .background(cardBg)
-            .border(1.dp, cardBorder, shape)
+            .border(cardBorderWidth, cardBorder, shape)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -628,7 +711,7 @@ fun FloatingObsidianDeck(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = track.title,
-                    color = if (skin == DeckSkin.WINAMP) Color(0xFF39FF14) else Color.White,
+                    color = titleColor,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = if (skin == DeckSkin.WINAMP) FontFamily.Monospace else FontFamily.SansSerif,
@@ -748,7 +831,7 @@ fun FloatingObsidianDeck(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(playBtnBg)
                     .clickable(onClick = onPlayPause),
                 contentAlignment = Alignment.Center
             ) {

@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibeamp.android.model.ArtStyle
 import com.vibeamp.android.model.AudioFrame
 import com.vibeamp.android.model.LyricLine
 import com.vibeamp.android.model.PlasmaPreset
@@ -90,6 +91,7 @@ fun VisualizerStage(
     currentPositionMs: Long,
     isImmersive: Boolean,
     hudVisible: Boolean = true,
+    artStyle: ArtStyle = ArtStyle.HALO,
     milkCommandNonce: Long,
     pendingMilkCommand: MilkDropCommand?,
     onMilkPresetsReady: (List<String>, String) -> Unit,
@@ -130,14 +132,6 @@ fun VisualizerStage(
                 touchX = touchX,
                 touchY = touchY
             )
-        } else if (mode == VisualizerMode.HALO_REACTOR) {
-            HaloReactorCanvas(
-                track = track,
-                audio = audio,
-                palette = palette,
-                isImmersive = isImmersive,
-                hudVisible = hudVisible
-            )
         } else if (mode == VisualizerMode.AURORA_SILK) {
             AuroraSilkCanvas(audio = audio, palette = palette)
         } else if (mode == VisualizerMode.SPECTRUM_LED) {
@@ -147,7 +141,17 @@ fun VisualizerStage(
         } else if (mode == VisualizerMode.MATRIX_RAIN) {
             MatrixRainCanvas(audio = audio)
         } else if (mode == VisualizerMode.ART_FOCUS) {
-            ArtFocusStage(track = track, audio = audio, palette = palette, isImmersive = isImmersive, hudVisible = hudVisible)
+            if (artStyle == ArtStyle.HALO) {
+                HaloReactorCanvas(
+                    track = track,
+                    audio = audio,
+                    palette = palette,
+                    isImmersive = isImmersive,
+                    hudVisible = hudVisible
+                )
+            } else {
+                ArtFocusStage(track = track, audio = audio, palette = palette, isImmersive = isImmersive, hudVisible = hudVisible)
+            }
         } else if (mode == VisualizerMode.SYNCED_LYRICS) {
             SyncedLyricsStage(
                 lyrics = lyrics,

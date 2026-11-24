@@ -103,6 +103,7 @@ fun VibeAmpRootScreen(
                 currentPositionMs = ui.currentPositionMs,
                 isImmersive = true,
                 hudVisible = ui.hudVisible,
+                artStyle = ui.artStyle,
                 milkCommandNonce = ui.milkCommandNonce,
                 pendingMilkCommand = ui.pendingMilkCommand,
                 onMilkPresetsReady = viewModel::onMilkPresetsReady,
@@ -147,15 +148,22 @@ fun VibeAmpRootScreen(
                         PresetOverlayHud(
                             presetName = ui.currentMilkPresetName,
                             isFavorite = ui.currentMilkPresetName in ui.favoriteMilkPresets,
+                            isShuffleEnabled = ui.milkShuffleEnabled,
                             isLocked = ui.presetLocked,
                             autoCycleSeconds = ui.autoCycleSeconds,
                             onOpenPresets = { viewModel.setActiveSheet(ActiveSheet.PRESETS) },
                             onToggleFav = { viewModel.touchHudInteraction(); viewModel.toggleFavoriteCurrentPreset() },
                             onPrev = { viewModel.touchHudInteraction(); viewModel.prevPreset() },
                             onNext = { viewModel.touchHudInteraction(); viewModel.nextPreset() },
-                            onRandom = { viewModel.touchHudInteraction(); viewModel.randomPreset() },
+                            onToggleShuffle = { viewModel.touchHudInteraction(); viewModel.toggleMilkShuffle() },
                             onCycleTimer = { viewModel.touchHudInteraction(); viewModel.cycleAutoPresetTimer() },
                             onToggleLock = { viewModel.touchHudInteraction(); viewModel.togglePresetLock() }
+                        )
+                    } else if (ui.visualizerMode == VisualizerMode.ART_FOCUS) {
+                        ArtStyleToggleHud(
+                            artStyle = ui.artStyle,
+                            accent = palette.primary,
+                            onSelectStyle = viewModel::setArtStyle
                         )
                     }
 
@@ -239,6 +247,7 @@ fun VibeAmpRootScreen(
                                 lyricsLoading = ui.lyricsLoading,
                                 currentPositionMs = ui.currentPositionMs,
                                 isImmersive = false,
+                                artStyle = ui.artStyle,
                                 milkCommandNonce = ui.milkCommandNonce,
                                 pendingMilkCommand = ui.pendingMilkCommand,
                                 onMilkPresetsReady = viewModel::onMilkPresetsReady,
@@ -284,6 +293,7 @@ fun VibeAmpRootScreen(
                             lyricsLoading = ui.lyricsLoading,
                             currentPositionMs = ui.currentPositionMs,
                             isImmersive = false,
+                            artStyle = ui.artStyle,
                             milkCommandNonce = ui.milkCommandNonce,
                             pendingMilkCommand = ui.pendingMilkCommand,
                             onMilkPresetsReady = viewModel::onMilkPresetsReady,
@@ -298,15 +308,23 @@ fun VibeAmpRootScreen(
                             PresetOverlayHud(
                                 presetName = ui.currentMilkPresetName,
                                 isFavorite = ui.currentMilkPresetName in ui.favoriteMilkPresets,
+                                isShuffleEnabled = ui.milkShuffleEnabled,
                                 isLocked = ui.presetLocked,
                                 autoCycleSeconds = ui.autoCycleSeconds,
                                 onOpenPresets = { viewModel.setActiveSheet(ActiveSheet.PRESETS) },
                                 onToggleFav = viewModel::toggleFavoriteCurrentPreset,
                                 onPrev = viewModel::prevPreset,
                                 onNext = viewModel::nextPreset,
-                                onRandom = viewModel::randomPreset,
+                                onToggleShuffle = viewModel::toggleMilkShuffle,
                                 onCycleTimer = viewModel::cycleAutoPresetTimer,
                                 onToggleLock = viewModel::togglePresetLock,
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            )
+                        } else if (ui.visualizerMode == VisualizerMode.ART_FOCUS) {
+                            ArtStyleToggleHud(
+                                artStyle = ui.artStyle,
+                                accent = palette.primary,
+                                onSelectStyle = viewModel::setArtStyle,
                                 modifier = Modifier.align(Alignment.TopCenter)
                             )
                         }
@@ -505,6 +523,7 @@ private fun PipGhostMiniBar(
             lyricsLoading = false,
             currentPositionMs = 0L,
             isImmersive = false,
+            artStyle = ui.artStyle,
             milkCommandNonce = ui.milkCommandNonce,
             pendingMilkCommand = ui.pendingMilkCommand,
             onMilkPresetsReady = { _, _ -> },

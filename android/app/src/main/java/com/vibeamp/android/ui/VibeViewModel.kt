@@ -1,15 +1,16 @@
 package com.vibeamp.android.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vibeamp.android.VibeAmpApp
 import com.vibeamp.android.media.VibeMediaNotificationListener
 import com.vibeamp.android.media.VibePlaybackService
+import com.vibeamp.android.model.ArtStyle
 import com.vibeamp.android.model.AudioCaptureSource
 import com.vibeamp.android.model.DeckSkin
 import com.vibeamp.android.model.LayoutMode
@@ -41,22 +42,14 @@ enum class PermissionDialogType { NONE, AUDIO, MEDIA_ACCESS }
 data class VibeUiState(
     val layoutMode: LayoutMode = LayoutMode.IMMERSIVE,
     val visualizerMode: VisualizerMode = VisualizerMode.PLASMA_ORGANIC,
-    val enabledVisualizers: List<VisualizerMode> = listOf(
-        VisualizerMode.PLASMA_ORGANIC,
-        VisualizerMode.HALO_REACTOR,
-        VisualizerMode.AURORA_SILK,
-        VisualizerMode.SPECTRUM_LED,
-        VisualizerMode.CRT_SCOPE,
-        VisualizerMode.MATRIX_RAIN,
-        VisualizerMode.OUTRUN_3D,
-        VisualizerMode.ART_FOCUS,
-        VisualizerMode.SYNCED_LYRICS
-    ),
+    val artStyle: ArtStyle = ArtStyle.HALO,
+    val enabledVisualizers: List<VisualizerMode> = VisualizerMode.entries.toList(),
     val currentPresetIndex: Int = 0,
     val favoritePresetIds: Set<String> = emptySet(),
     val milkDropPresets: List<String> = emptyList(),
     val currentMilkPresetName: String = "Flexi - alien fish pond",
     val favoriteMilkPresets: Set<String> = emptySet(),
+    val milkShuffleEnabled: Boolean = false,
     val milkCommandNonce: Long = 0L,
     val pendingMilkCommand: MilkDropCommand? = null,
     val presetLocked: Boolean = false,
@@ -85,7 +78,8 @@ data class VibeUiState(
 class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app: VibeAmpApp = application as VibeAmpApp
-    private val milkPrefs = application.getSharedPreferences("vibeamp_milk_prefs", android.content.Context.MODE_PRIVATE)
+    private val prefs = application.getSharedPreferences("vibeamp_settings_v1", Context.MODE_PRIVATE)
+    private val legacyMilkPrefs = application.getSharedPreferences("vibeamp_milk_prefs", Context.MODE_PRIVATE)
 
     val audioFrame = app.audioCaptureEngine.audioFrame
     val captureSource = app.audioCaptureEngine.captureSource
@@ -95,13 +89,9 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     val vibeLog = app.vibeLogRepository.snapshot
     val smartLightConfig = app.smartLightsBridge.config
 
-    private val _ui = MutableStateFlow(
-        VibeUiState(
-            favoriteMilkPresets = milkPrefs.getStringSet("fav_presets", emptySet())?.toSet() ?: emptySet(),
-            hudAutoHideSeconds = milkPrefs.getInt("hud_auto_hide_sec", 5)
-        )
-    )
-    val ui: StateFlow<VibeUiState> = _ui.asStateFlow()
+    private var savedMilkPresetToRestore: String? = null
+    private val _ui: MutableStateFlow<VibeUiState>
+    val ui: StateFlow<VibeUiState>
 
     private var autoCycleJob: Job? = null
     private var hudAutoHideJob: Job? = null
@@ -109,32 +99,114 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     private var toastJob: Job? = null
 
     init {
+        val initial = loadPersistedUiState()
+        _ui = MutableStateFlow(initial)
+        ui = _ui.asStateFlow()
+
+        // Immediately restore saved Theme & Audio Capture Source into app repositories!
+        app.mediaRepository.setThemeMode(initial.themeMode)
+        val savedSource = enumByNameOrDefault(prefs.getString("audio_source", null), AudioCaptureSource.SYSTEM_MIX)
+        app.audioCaptureEngine.setSource(savedSource)
+
         refreshPermissions()
         startPositionAndLogTicker()
         observeTrackForLyrics()
         observeAudioForLightsAndAutoVibe()
+        restartAutoCycleJob(initial.autoCycleSeconds)
         scheduleHudAutoHide()
     }
 
+    private fun loadPersistedUiState(): VibeUiState {
+        val layout = enumByNameOrDefault(prefs.getString("layout_mode", null), LayoutMode.IMMERSIVE)
+        val savedVis = enumByNameOrDefault(prefs.getString("visualizer_mode", null), VisualizerMode.PLASMA_ORGANIC)
+        val artStyle = enumByNameOrDefault(prefs.getString("art_style", null), ArtStyle.HALO)
+        val skin = enumByNameOrDefault(prefs.getString("deck_skin", null), DeckSkin.OBSIDIAN)
+        val vu = enumByNameOrDefault(prefs.getString("vu_style", null), VuStyle.SEGMENTED)
+        val theme = enumByNameOrDefault(prefs.getString("theme_mode", null), ThemePaletteMode.DYNAMIC_ART)
+
+        val enabledCsv = prefs.getString("enabled_visualizers", null)
+        val enabledList = if (!enabledCsv.isNullOrBlank()) {
+            enabledCsv.split(",")
+                .mapNotNull { name -> VisualizerMode.entries.firstOrNull { it.name == name } }
+                .ifEmpty { VisualizerMode.entries.toList() }
+        } else {
+            VisualizerMode.entries.toList()
+        }
+        val activeVis = if (savedVis in enabledList) savedVis else enabledList.first()
+
+        val favs = prefs.getStringSet("fav_presets", null)?.toSet()
+            ?: legacyMilkPrefs.getStringSet("fav_presets", emptySet())?.toSet()
+            ?: emptySet()
+
+        val savedPreset = prefs.getString("last_milk_preset", null)
+        savedMilkPresetToRestore = savedPreset?.takeIf { it.isNotBlank() }
+
+        val hudSec = if (prefs.contains("hud_auto_hide_sec")) {
+            prefs.getInt("hud_auto_hide_sec", 5)
+        } else {
+            legacyMilkPrefs.getInt("hud_auto_hide_sec", 5)
+        }
+
+        return VibeUiState(
+            layoutMode = layout,
+            visualizerMode = activeVis,
+            artStyle = artStyle,
+            enabledVisualizers = enabledList,
+            currentMilkPresetName = savedPreset ?: "Flexi - alien fish pond",
+            favoriteMilkPresets = favs,
+            milkShuffleEnabled = prefs.getBoolean("milk_shuffle", false),
+            presetLocked = prefs.getBoolean("preset_locked", false),
+            autoCycleSeconds = prefs.getInt("auto_cycle_sec", 0),
+            hudAutoHideSeconds = hudSec,
+            deckSkin = skin,
+            vuStyle = vu,
+            themeMode = theme,
+            autoVibeEnabled = prefs.getBoolean("auto_vibe", false),
+            keepScreenOn = prefs.getBoolean("keep_screen_on", true),
+            dockStageWeight = prefs.getFloat("dock_stage_weight", 0.56f).coerceIn(0.32f, 0.72f)
+        )
+    }
+
+    private inline fun <reified T : Enum<T>> enumByNameOrDefault(name: String?, fallback: T): T {
+        if (name.isNullOrBlank()) return fallback
+        return enumValues<T>().firstOrNull { it.name == name } ?: fallback
+    }
+
     fun showPermissionDialog(type: PermissionDialogType) {
+        hudAutoHideJob?.cancel()
         _ui.update { it.copy(pendingPermissionDialog = type) }
     }
 
     fun dismissPermissionDialog() {
         _ui.update { it.copy(pendingPermissionDialog = PermissionDialogType.NONE) }
+        scheduleHudAutoHide()
     }
 
     fun onMilkPresetsReady(presets: List<String>, initialName: String) {
-        _ui.update { st ->
-            st.copy(
-                milkDropPresets = presets,
-                currentMilkPresetName = if (initialName.isNotBlank()) initialName else st.currentMilkPresetName
-            )
+        val targetRestore = savedMilkPresetToRestore
+        savedMilkPresetToRestore = null
+        if (targetRestore != null && targetRestore in presets && targetRestore != initialName) {
+            _ui.update { st ->
+                st.copy(
+                    milkDropPresets = presets,
+                    currentMilkPresetName = targetRestore,
+                    pendingMilkCommand = MilkDropCommand.LoadByName(targetRestore),
+                    milkCommandNonce = st.milkCommandNonce + 1L
+                )
+            }
+        } else {
+            _ui.update { st ->
+                st.copy(
+                    milkDropPresets = presets,
+                    currentMilkPresetName = if (initialName.isNotBlank()) initialName else st.currentMilkPresetName
+                )
+            }
         }
     }
 
     fun onMilkPresetChanged(name: String) {
         if (name.isBlank()) return
+        prefs.edit().putString("last_milk_preset", name).apply()
         _ui.update { it.copy(currentMilkPresetName = name) }
     }
 
@@ -162,11 +234,11 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onPause() {
-        // Keep EQ alive; audio capture pauses cleanly if neither wallpaper nor screen is showing
         app.audioCaptureEngine.stop()
     }
 
     fun setLayoutMode(mode: LayoutMode) {
+        prefs.edit().putString("layout_mode", mode.name).apply()
         _ui.update { it.copy(layoutMode = mode, hudVisible = true) }
         scheduleHudAutoHide()
     }
@@ -178,8 +250,21 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setVisualizerMode(mode: VisualizerMode) {
+        prefs.edit().putString("visualizer_mode", mode.name).apply()
         _ui.update { it.copy(visualizerMode = mode) }
         scheduleHudAutoHide()
+    }
+
+    fun setArtStyle(style: ArtStyle) {
+        prefs.edit().putString("art_style", style.name).apply()
+        _ui.update { it.copy(artStyle = style) }
+        touchHudInteraction()
+        showToast("Art View: ${style.label}")
+    }
+
+    fun toggleArtStyle() {
+        val next = if (_ui.value.artStyle == ArtStyle.HALO) ArtStyle.CLASSIC else ArtStyle.HALO
+        setArtStyle(next)
     }
 
     fun toggleVisualizerEnabled(mode: VisualizerMode) {
@@ -187,6 +272,10 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
             val list = st.enabledVisualizers.toMutableList()
             if (mode in list && list.size > 1) list.remove(mode) else if (mode !in list) list.add(mode)
             val active = if (st.visualizerMode in list) st.visualizerMode else list.first()
+            prefs.edit()
+                .putString("enabled_visualizers", list.joinToString(",") { it.name })
+                .putString("visualizer_mode", active.name)
+                .apply()
             st.copy(enabledVisualizers = list, visualizerMode = active)
         }
     }
@@ -198,7 +287,11 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Preset Locked")
                 return
             }
-            dispatchMilkCommand(MilkDropCommand.Next)
+            if (st.milkShuffleEnabled) {
+                dispatchMilkCommand(MilkDropCommand.Random)
+            } else {
+                dispatchMilkCommand(MilkDropCommand.Next)
+            }
         } else {
             val modes = st.enabledVisualizers
             val idx = (modes.indexOf(st.visualizerMode) + 1) % modes.size
@@ -221,15 +314,21 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun randomPreset() {
-        if (_ui.value.presetLocked) {
-            showToast("Preset Locked")
-            return
+    fun toggleMilkShuffle() {
+        val next = !_ui.value.milkShuffleEnabled
+        prefs.edit().putBoolean("milk_shuffle", next).apply()
+        _ui.update { it.copy(milkShuffleEnabled = next) }
+        showToast(if (next) "Shuffle: On" else "Shuffle: Off")
+        if (next && !_ui.value.presetLocked) {
+            dispatchMilkCommand(MilkDropCommand.Random)
         }
-        dispatchMilkCommand(MilkDropCommand.Random)
     }
 
     fun selectMilkPresetByName(name: String) {
+        prefs.edit()
+            .putString("last_milk_preset", name)
+            .putString("visualizer_mode", VisualizerMode.PLASMA_ORGANIC.name)
+            .apply()
         _ui.update { st ->
             st.copy(
                 visualizerMode = VisualizerMode.PLASMA_ORGANIC,
@@ -239,6 +338,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                 milkCommandNonce = st.milkCommandNonce + 1L
             )
         }
+        scheduleHudAutoHide()
     }
 
     fun toggleFavoriteMilkPreset(name: String) {
@@ -246,7 +346,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { st ->
             val favs = st.favoriteMilkPresets.toMutableSet()
             val added = if (name in favs) { favs.remove(name); false } else { favs.add(name); true }
-            milkPrefs.edit().putStringSet("fav_presets", favs).apply()
+            prefs.edit().putStringSet("fav_presets", favs).apply()
             showToast(if (added) "Favorited $name" else "Removed from Favorites")
             st.copy(favoriteMilkPresets = favs)
         }
@@ -257,28 +357,40 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePresetLock() {
-        _ui.update { it.copy(presetLocked = !it.presetLocked) }
-        showToast(if (_ui.value.presetLocked) "Preset Locked" else "Preset Unlocked")
+        val next = !_ui.value.presetLocked
+        prefs.edit().putBoolean("preset_locked", next).apply()
+        _ui.update { it.copy(presetLocked = next) }
+        showToast(if (next) "Preset Locked" else "Preset Unlocked")
     }
 
     fun cycleAutoPresetTimer() {
         val options = listOf(0, 60, 180, 600)
         val cur = _ui.value.autoCycleSeconds
         val next = options[(options.indexOf(cur) + 1) % options.size]
+        prefs.edit().putInt("auto_cycle_sec", next).apply()
         _ui.update { it.copy(autoCycleSeconds = next) }
+        restartAutoCycleJob(next)
+        val label = when (next) { 60 -> "1m"; 180 -> "3m"; 600 -> "10m"; else -> "Off" }
+        showToast("Auto-Cycle: $label")
+    }
+
+    private fun restartAutoCycleJob(seconds: Int) {
         autoCycleJob?.cancel()
-        if (next > 0) {
+        if (seconds > 0) {
             autoCycleJob = viewModelScope.launch {
                 while (isActive) {
-                    delay(next * 1000L)
-                    if (!_ui.value.presetLocked && _ui.value.visualizerMode == VisualizerMode.PLASMA_ORGANIC) {
-                        randomPreset()
+                    delay(seconds * 1000L)
+                    val cur = _ui.value
+                    if (!cur.presetLocked && cur.visualizerMode == VisualizerMode.PLASMA_ORGANIC) {
+                        if (cur.milkShuffleEnabled) {
+                            dispatchMilkCommand(MilkDropCommand.Random)
+                        } else {
+                            dispatchMilkCommand(MilkDropCommand.Next)
+                        }
                     }
                 }
             }
         }
-        val label = when (next) { 60 -> "1m"; 180 -> "3m"; 600 -> "10m"; else -> "Off" }
-        showToast("Auto-Cycle: $label")
     }
 
     fun toggleHudVisible() {
@@ -297,7 +409,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHudAutoHideSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(0, 60)
-        milkPrefs.edit().putInt("hud_auto_hide_sec", clamped).apply()
+        prefs.edit().putInt("hud_auto_hide_sec", clamped).apply()
         _ui.update { it.copy(hudAutoHideSeconds = clamped) }
         scheduleHudAutoHide()
         showToast(if (clamped == 0) "HUD Auto-Hide: Off" else "HUD Auto-Hide: ${clamped}s")
@@ -339,21 +451,25 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setDeckSkin(skin: DeckSkin) {
+        prefs.edit().putString("deck_skin", skin.name).apply()
         _ui.update { it.copy(deckSkin = skin) }
-        showToast("Skin: ${skin.label}")
+        showToast("Player Card: ${skin.label}")
     }
 
     fun setThemeMode(mode: ThemePaletteMode) {
+        prefs.edit().putString("theme_mode", mode.name).apply()
         _ui.update { it.copy(themeMode = mode) }
         app.mediaRepository.setThemeMode(mode)
     }
 
     fun toggleVuStyle() {
         val next = if (_ui.value.vuStyle == VuStyle.SEGMENTED) VuStyle.CLASSIC else VuStyle.SEGMENTED
+        prefs.edit().putString("vu_style", next.name).apply()
         _ui.update { it.copy(vuStyle = next) }
     }
 
     fun setAudioSource(source: AudioCaptureSource) {
+        prefs.edit().putString("audio_source", source.name).apply()
         app.audioCaptureEngine.setSource(source)
         showToast("Audio Source: ${source.label}")
     }
@@ -368,17 +484,22 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleAutoVibe() {
         val next = !_ui.value.autoVibeEnabled
+        prefs.edit().putBoolean("auto_vibe", next).apply()
         _ui.update { it.copy(autoVibeEnabled = next) }
         showToast(if (next) "Auto-Vibe Director Active" else "Auto-Vibe Paused")
     }
 
     fun toggleKeepScreenOn() {
-        _ui.update { it.copy(keepScreenOn = !it.keepScreenOn) }
+        val next = !_ui.value.keepScreenOn
+        prefs.edit().putBoolean("keep_screen_on", next).apply()
+        _ui.update { it.copy(keepScreenOn = next) }
     }
 
     fun updateDockSplit(deltaFraction: Float) {
         _ui.update { st ->
-            st.copy(dockStageWeight = (st.dockStageWeight + deltaFraction).coerceIn(0.32f, 0.72f))
+            val w = (st.dockStageWeight + deltaFraction).coerceIn(0.32f, 0.72f)
+            prefs.edit().putFloat("dock_stage_weight", w).apply()
+            st.copy(dockStageWeight = w)
         }
     }
 
@@ -397,12 +518,12 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     fun applyEqPreset(name: String) = app.equalizerEngine.applyPreset(name)
     fun resetEqFlat() = app.equalizerEngine.resetFlat()
 
-    // Local Lossless & SomaFM Radio Deck (starts Media3 Foreground Service)
+    // Local Lossless & SomaFM Radio Deck (starts Media3 Service cleanly without ForegroundService timeout crash!)
     fun playRadioStation(station: RadioStation) {
         ensurePlaybackServiceStarted()
         viewModelScope.launch {
             var retries = 0
-            while (VibePlaybackService.instance == null && retries < 20) {
+            while (VibePlaybackService.instance == null && retries < 40) {
                 delay(50)
                 retries++
             }
@@ -426,7 +547,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             var retries = 0
-            while (VibePlaybackService.instance == null && retries < 20) {
+            while (VibePlaybackService.instance == null && retries < 40) {
                 delay(50)
                 retries++
             }
@@ -441,11 +562,11 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun ensurePlaybackServiceStarted() {
-        val intent = Intent(app, VibePlaybackService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            app.startForegroundService(intent)
-        } else {
-            app.startService(intent)
+        // Use standard startService() while app is foreground — Media3 promotes to foreground automatically
+        // once playback begins, completely preventing Android 14-17 ForegroundServiceDidNotStartInTimeException!
+        try {
+            app.startService(Intent(app, VibePlaybackService::class.java))
+        } catch (_: Exception) {
         }
     }
 
@@ -519,7 +640,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                     if (now - lastAutoSwitchMs > 25_000L) {
                         val target = when {
                             frame.bass > 0.45f || frame.bpm >= 132 -> VisualizerMode.PLASMA_ORGANIC
-                            frame.bass > 0.30f -> VisualizerMode.HALO_REACTOR
+                            frame.bass > 0.30f -> VisualizerMode.ART_FOCUS
                             frame.bass < 0.16f -> VisualizerMode.AURORA_SILK
                             else -> VisualizerMode.OUTRUN_3D
                         }

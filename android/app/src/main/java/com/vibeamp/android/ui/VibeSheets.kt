@@ -862,8 +862,11 @@ private fun SettingsSheetContent(
         }
     }
 
-    // 3. Hardware Deck Skins
-    Text("Hardware Deck Skin", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.8f))
+    // 3. Player Card Style (Floating Deck Chassis)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Player Card Style", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.85f))
+        Text("Changes the floating player card frame, play button & typography", fontSize = 10.sp, color = Color.White.copy(0.55f))
+    }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         DeckSkin.entries.forEach { sk ->
             SmallPill(sk.label, ui.deckSkin == sk, palette.primary) { onSetSkin(sk) }

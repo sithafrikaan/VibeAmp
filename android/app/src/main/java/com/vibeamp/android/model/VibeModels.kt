@@ -8,15 +8,19 @@ enum class LayoutMode(val label: String) {
     DOCKED("Docked")
 }
 
+enum class ArtStyle(val label: String) {
+    HALO("Halo Ring"),
+    CLASSIC("Classic Art")
+}
+
 enum class VisualizerMode(val label: String, val fullName: String, val isAgsl: Boolean) {
     PLASMA_ORGANIC("MilkDrop", "MilkDrop 2 (500+ Winamp Presets)", false),
-    HALO_REACTOR("Halo", "Radial Audio Reactor & Shockwaves", false),
+    ART_FOCUS("Art", "Album Art & Halo Reactor", false),
     AURORA_SILK("Aurora", "Volumetric Silk Northern Lights", false),
     SPECTRUM_LED("Spectrum", "24-Band Studio LED Spectrum", false),
     CRT_SCOPE("Scope", "Trigger-Locked CRT Oscilloscope", false),
     MATRIX_RAIN("Matrix", "Matrix Katakana Digital Rain", false),
     OUTRUN_3D("Outrun 3D", "NEON Outrun 3D Horizon (AGSL)", true),
-    ART_FOCUS("Art", "Album Art Subwoofer Focus", false),
     SYNCED_LYRICS("Lyrics", "Synced Karaoke Lyrics", false)
 }
 
@@ -45,10 +49,10 @@ object PlasmaPresets {
 }
 
 enum class DeckSkin(val label: String, val desc: String) {
-    OBSIDIAN("Obsidian Glass", "Signature dark translucent glass"),
-    WINAMP("Winamp 2.x Neon", "Classic charcoal LCD hardware rack"),
-    SONY_ES("Sony ES Titanium", "Brushed dark champagne hi-fi"),
-    STUDIO("Studio Minimal", "Matte mastering console")
+    OBSIDIAN("Obsidian Glass", "Frosted dark glass player card"),
+    WINAMP("Winamp Retro", "Classic metallic rack with green LCD"),
+    SONY_ES("Sony ES Gold", "Brushed champagne-gold hi-fi deck"),
+    STUDIO("OLED Stealth", "Pure pitch-black minimal card")
 }
 
 enum class ThemePaletteMode(val label: String, val desc: String) {

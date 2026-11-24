@@ -67,7 +67,9 @@ class AudioCaptureEngine(private val context: Context) {
     @Volatile
     private var isRunning = false
 
+    private val vizLock = Any()
     private var visualizer: Visualizer? = null
+    private var boundSessionId: Int = -1
     private var audioRecord: AudioRecord? = null
     private var pumpJob: Job? = null
 
@@ -128,7 +130,9 @@ class AudioCaptureEngine(private val context: Context) {
     fun updateActiveSessionId(sessionId: Int) {
         if (sessionId == activeSessionId) return
         activeSessionId = sessionId
-        if (isRunning && _captureSource.value == AudioCaptureSource.SYSTEM_MIX) {
+        // If Visualizer is already bound to session 0 (global AudioFlinger mix), it ALREADY captures
+        // every app + SomaFM Radio without tearing down or risking a JNI race!
+        if (isRunning && _captureSource.value == AudioCaptureSource.SYSTEM_MIX && boundSessionId != 0) {
             rebindVisualizer()
         }
     }
@@ -194,35 +198,45 @@ class AudioCaptureEngine(private val context: Context) {
     }
 
     private fun rebindVisualizer() {
-        releaseVisualizer()
-        if (!hasRecordPermission()) return
-        // Prefer global mix (0) so ALL apps (Spotify, YTM, Apple, Tidal, Plexamp) work seamlessly;
-        // if a specific session is open and session 0 fails, fall back to activeSessionId.
-        val sessionsToTry = if (activeSessionId > 0) listOf(0, activeSessionId) else listOf(0)
-        for (sid in sessionsToTry) {
-            try {
-                val viz = Visualizer(sid).apply {
-                    enabled = false
-                    captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
-                    scalingMode = Visualizer.SCALING_MODE_NORMALIZED
-                    enabled = true
+        synchronized(vizLock) {
+            releaseVisualizerLocked()
+            if (!hasRecordPermission()) return
+            // Prefer global mix (0) so ALL apps (Spotify, YTM, Apple, Tidal, Plexamp, Radio) work seamlessly;
+            // if a specific session is open and session 0 fails, fall back to activeSessionId.
+            val sessionsToTry = if (activeSessionId > 0) listOf(0, activeSessionId) else listOf(0)
+            for (sid in sessionsToTry) {
+                try {
+                    val viz = Visualizer(sid).apply {
+                        enabled = false
+                        captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+                        scalingMode = Visualizer.SCALING_MODE_NORMALIZED
+                        enabled = true
+                    }
+                    visualizer = viz
+                    boundSessionId = sid
+                    Log.i(TAG, "Bound Visualizer to audio session $sid (captureSize=${viz.captureSize})")
+                    return
+                } catch (e: Exception) {
+                    Log.w(TAG, "Visualizer bind failed for session $sid: ${e.message}")
                 }
-                visualizer = viz
-                Log.i(TAG, "Bound Visualizer to audio session $sid (captureSize=${viz.captureSize})")
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "Visualizer bind failed for session $sid: ${e.message}")
             }
         }
     }
 
     private fun releaseVisualizer() {
+        synchronized(vizLock) {
+            releaseVisualizerLocked()
+        }
+    }
+
+    private fun releaseVisualizerLocked() {
         try {
             visualizer?.enabled = false
             visualizer?.release()
         } catch (_: Exception) {
         }
         visualizer = null
+        boundSessionId = -1
     }
 
     private fun startMicCapture() {
@@ -259,16 +273,26 @@ class AudioCaptureEngine(private val context: Context) {
     }
 
     private fun sampleVisualizer(dt: Float, now: Long): AudioFrame {
-        val viz = visualizer ?: return sampleDemoSynth(dt, now, "AudioFlinger")
-        val fftOk = try {
-            viz.getFft(rawFft) == Visualizer.SUCCESS
-        } catch (_: Exception) {
-            false
-        }
-        val waveOk = try {
-            viz.getWaveForm(rawWave) == Visualizer.SUCCESS
-        } catch (_: Exception) {
-            false
+        var fftOk = false
+        var waveOk = false
+        var sr = 48000
+        synchronized(vizLock) {
+            val viz = visualizer ?: return sampleDemoSynth(dt, now, "AudioFlinger")
+            fftOk = try {
+                viz.getFft(rawFft) == Visualizer.SUCCESS
+            } catch (_: Exception) {
+                false
+            }
+            waveOk = try {
+                viz.getWaveForm(rawWave) == Visualizer.SUCCESS
+            } catch (_: Exception) {
+                false
+            }
+            sr = try {
+                (viz.samplingRate / 1000).coerceAtLeast(44100)
+            } catch (_: Exception) {
+                48000
+            }
         }
 
         if (!fftOk && !waveOk) {
@@ -336,7 +360,6 @@ class AudioCaptureEngine(private val context: Context) {
             bandsCopy[b] = smoothedBands[b]
         }
 
-        val sr = try { (viz.samplingRate / 1000).coerceAtLeast(44100) } catch (_: Exception) { 48000 }
         // Apply inputGain cleanly to the 1024-byte waveform fed into MilkDrop 2 Butterchurn
         val milkWave = ByteArray(1024)
         for (i in 0 until 1024) {

@@ -1,11 +1,15 @@
 package com.vibeamp.android.media
 
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -25,13 +29,13 @@ import com.vibeamp.android.model.TrackInfo
  *
  * - Plays local FLAC / WAV / MP3 / OGG / M4A files & SomaFM Live Radio cleanly in background
  * - Exposes browsable SomaFM stations directly to Android Auto / Car Head Units!
- * - Routes ExoPlayer's audioSessionId straight into SystemEqualizerEngine (10-Band EQ)
- *   and AudioCaptureEngine (120Hz Visualizer)!
+ * - Auto-recovers transient radio network drops & updates live ICY song metadata!
  */
 @OptIn(UnstableApi::class)
 class VibePlaybackService : MediaLibraryService() {
 
     companion object {
+        private const val TAG = "VibePlaybackService"
         private const val ROOT_ID = "vibeamp_root"
         private const val RADIO_NODE_ID = "vibeamp_somafm"
 
@@ -42,6 +46,9 @@ class VibePlaybackService : MediaLibraryService() {
 
     private var player: ExoPlayer? = null
     private var mediaLibrarySession: MediaLibrarySession? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeStation: RadioStation? = null
+    private var reconnectAttempts = 0
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
         override fun onGetLibraryRoot(
@@ -53,7 +60,7 @@ class VibePlaybackService : MediaLibraryService() {
                 .setMediaId(ROOT_ID)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
-                        .setTitle("VibeAmp NEON")
+                        .setTitle("VibeAmp")
                         .setIsBrowsable(true)
                         .setIsPlayable(false)
                         .build()
@@ -101,17 +108,23 @@ class VibePlaybackService : MediaLibraryService() {
         val exo = ExoPlayer.Builder(this)
             .setAudioAttributes(attrs, true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
         exo.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 if (audioSessionId > 0) {
-                    app?.equalizerEngine?.attachToSession(audioSessionId, "VIBEAMP DECK")
-                    app?.audioCaptureEngine?.updateActiveSessionId(audioSessionId)
+                    try {
+                        app?.equalizerEngine?.attachToSession(audioSessionId, "VIBEAMP DECK")
+                        app?.audioCaptureEngine?.updateActiveSessionId(audioSessionId)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Audio session bind warning: ${e.message}")
+                    }
                 }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) reconnectAttempts = 0
                 pushLocalTrackState()
             }
 
@@ -119,7 +132,32 @@ class VibePlaybackService : MediaLibraryService() {
                 pushLocalTrackState()
             }
 
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                // Live SomaFM ICY stream track title updates!
+                pushLocalTrackState()
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
+                pushLocalTrackState()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Log.w(TAG, "Playback error on stream: ${error.errorCodeName} - ${error.message}")
+                val st = activeStation
+                if (st != null && reconnectAttempts < 3) {
+                    reconnectAttempts++
+                    mainHandler.postDelayed({
+                        if (activeStation?.id == st.id) {
+                            try {
+                                exo.setMediaItem(stationToMediaItem(st))
+                                exo.prepare()
+                                exo.play()
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Radio reconnect failed: ${e.message}")
+                            }
+                        }
+                    }, 1800L)
+                }
                 pushLocalTrackState()
             }
         })
@@ -143,15 +181,23 @@ class VibePlaybackService : MediaLibraryService() {
 
     fun playStation(station: RadioStation) {
         val exo = player ?: return
-        exo.setMediaItem(stationToMediaItem(station))
-        exo.prepare()
-        exo.play()
-        pushLocalTrackState()
+        activeStation = station
+        reconnectAttempts = 0
+        try {
+            exo.setMediaItem(stationToMediaItem(station))
+            exo.prepare()
+            exo.play()
+            pushLocalTrackState()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start station ${station.name}: ${e.message}")
+        }
     }
 
     fun playLocalUris(uris: List<Pair<Uri, String>>) {
         val exo = player ?: return
         if (uris.isEmpty()) return
+        activeStation = null
+        reconnectAttempts = 0
         val items = uris.map { (uri, displayName) ->
             val clean = displayName.substringBeforeLast('.').trim()
             val parts = clean.split(" - ", " – ")
@@ -175,6 +221,8 @@ class VibePlaybackService : MediaLibraryService() {
     }
 
     fun stopLocalPlayback() {
+        activeStation = null
+        reconnectAttempts = 0
         player?.stop()
         player?.clearMediaItems()
         (applicationContext as? VibeAmpApp)?.mediaRepository?.clearLocalPlayer()
@@ -184,15 +232,24 @@ class VibePlaybackService : MediaLibraryService() {
         val exo = player ?: return
         val app = applicationContext as? VibeAmpApp ?: return
         val item = exo.currentMediaItem ?: return
-        val meta = item.mediaMetadata
+        val itemMeta = item.mediaMetadata
+        val liveMeta = exo.mediaMetadata
         val isRadio = item.mediaId.startsWith("somafm_")
         val dur = exo.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
 
+        val liveTitle = liveMeta.title?.toString()?.takeIf { it.isNotBlank() }
+            ?: itemMeta.title?.toString()
+            ?: "VibeAmp Deck"
+        val liveArtist = liveMeta.artist?.toString()?.takeIf { it.isNotBlank() }
+            ?: itemMeta.artist?.toString()
+            ?: activeStation?.let { "SomaFM • ${it.name}" }
+            ?: "SomaFM / Local Audio"
+
         app.mediaRepository.updateFromLocalPlayer(
             TrackInfo(
-                title = meta.title?.toString() ?: "VibeAmp Deck",
-                artist = meta.artist?.toString() ?: "SomaFM / Local Audio",
-                album = meta.albumTitle?.toString() ?: "Direct 10-Band EQ DSP",
+                title = liveTitle,
+                artist = liveArtist,
+                album = itemMeta.albumTitle?.toString() ?: "Direct 10-Band EQ DSP",
                 sourceAppLabel = if (isRadio) "VIBEAMP RADIO" else "VIBEAMP DECK",
                 sourcePackage = packageName,
                 isPlaying = exo.isPlaying,
