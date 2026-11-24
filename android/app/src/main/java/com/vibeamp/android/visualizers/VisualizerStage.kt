@@ -1,5 +1,7 @@
 package com.vibeamp.android.visualizers
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -85,6 +87,7 @@ fun VisualizerStage(
     lyricsLoading: Boolean,
     currentPositionMs: Long,
     isImmersive: Boolean,
+    hudVisible: Boolean = true,
     milkCommandNonce: Long,
     pendingMilkCommand: MilkDropCommand?,
     onMilkPresetsReady: (List<String>, String) -> Unit,
@@ -126,9 +129,9 @@ fun VisualizerStage(
                 touchY = touchY
             )
         } else if (mode == VisualizerMode.SPECTRUM_LED) {
-            SpectrumLedCanvas(audio = audio, palette = palette)
+            SpectrumLedCanvas(audio = audio, palette = palette, isImmersive = isImmersive, hudVisible = hudVisible)
         } else if (mode == VisualizerMode.CRT_SCOPE) {
-            CrtOscilloscopeCanvas(audio = audio, palette = palette)
+            CrtOscilloscopeCanvas(audio = audio, palette = palette, isImmersive = isImmersive, hudVisible = hudVisible)
         } else if (mode == VisualizerMode.PARTICLE_VORTEX) {
             ParticleVortexCanvas(audio = audio, palette = palette, touchX = touchX, touchY = touchY)
         } else if (mode == VisualizerMode.MATRIX_RAIN) {
@@ -246,24 +249,53 @@ fun UltraBlurBackdrop(
 }
 
 @Composable
-private fun SpectrumLedCanvas(audio: AudioFrame, palette: VibePalette) {
+private fun SpectrumLedCanvas(
+    audio: AudioFrame,
+    palette: VibePalette,
+    isImmersive: Boolean,
+    hudVisible: Boolean
+) {
     val peakCaps = remember { FloatArray(24) }
     val peakVels = remember { FloatArray(24) }
+    val deckShowing = isImmersive && hudVisible
+    val bottomRatio by animateFloatAsState(
+        targetValue = if (deckShowing) 0.72f else 0.90f,
+        animationSpec = tween(260),
+        label = "specBottom"
+    )
+    val maxHRatio by animateFloatAsState(
+        targetValue = if (deckShowing) 0.52f else 0.76f,
+        animationSpec = tween(260),
+        label = "specMaxH"
+    )
 
     Box(Modifier.fillMaxSize()) {
         UltraBlurBackdrop(audio = audio, palette = palette)
-        Canvas(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 24.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
             val bands = audio.bands24
             val count = bands.size
             val gap = 6.dp.toPx()
             val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(4f)
-            val maxH = size.height * 0.72f
-            val bottomY = size.height * 0.84f
+            val maxH = size.height * maxHRatio
+            val bottomY = size.height * bottomRatio
 
             val grad = Brush.verticalGradient(
                 colors = listOf(palette.secondary, palette.vibrant, palette.primary),
                 startY = bottomY - maxH,
                 endY = bottomY
+            )
+            val reflectionGrad = Brush.verticalGradient(
+                colors = listOf(palette.primary.copy(alpha = 0.24f), Color.Transparent),
+                startY = bottomY + 3f,
+                endY = bottomY + maxH * 0.20f
+            )
+
+            // Subtle floor horizon hairline
+            drawLine(
+                color = Color.White.copy(alpha = 0.14f),
+                start = Offset(0f, bottomY + 1.5f),
+                end = Offset(size.width, bottomY + 1.5f),
+                strokeWidth = 1.5f
             )
 
             for (i in 0 until count) {
@@ -279,12 +311,24 @@ private fun SpectrumLedCanvas(audio: AudioFrame, palette: VibePalette) {
                     peakCaps[i] = (peakCaps[i] - peakVels[i]).coerceAtLeast(0f)
                 }
 
+                // Main LED bar
                 drawRoundRect(
                     brush = grad,
                     topLeft = Offset(x, y),
                     size = Size(barW, h),
                     cornerRadius = CornerRadius(barW * 0.35f, barW * 0.35f)
                 )
+
+                // Sleek glass floor reflection beneath baseline
+                val reflH = (h * 0.18f).coerceAtMost(size.height - bottomY - 4f).coerceAtLeast(0f)
+                if (reflH > 2f) {
+                    drawRoundRect(
+                        brush = reflectionGrad,
+                        topLeft = Offset(x, bottomY + 3f),
+                        size = Size(barW, reflH),
+                        cornerRadius = CornerRadius(barW * 0.25f, barW * 0.25f)
+                    )
+                }
 
                 // Peak cap glow + white LED cap
                 val peakY = bottomY - peakCaps[i] - 5f
@@ -303,7 +347,7 @@ private fun SpectrumLedCanvas(audio: AudioFrame, palette: VibePalette) {
             }
 
             // Hardware LED horizontal segment slits
-            val segments = 18
+            val segments = 20
             val segH = maxH / segments
             for (s in 1 until segments) {
                 val sy = bottomY - s * segH
@@ -318,12 +362,27 @@ private fun SpectrumLedCanvas(audio: AudioFrame, palette: VibePalette) {
 }
 
 @Composable
-private fun CrtOscilloscopeCanvas(audio: AudioFrame, palette: VibePalette) {
+private fun CrtOscilloscopeCanvas(
+    audio: AudioFrame,
+    palette: VibePalette,
+    isImmersive: Boolean,
+    hudVisible: Boolean
+) {
+    // Persistent temporal smoothing buffer (96 clean samples) for calm, liquid studio CRT phosphor!
+    val smoothed = remember { FloatArray(96) }
+    val trail = remember { FloatArray(96) }
+    val centerRatio by animateFloatAsState(
+        targetValue = if (isImmersive && hudVisible) 0.42f else 0.50f,
+        animationSpec = tween(260),
+        label = "scopeCenter"
+    )
+
     Canvas(Modifier.fillMaxSize().background(Color(0xFF06060B))) {
         val w = size.width
         val h = size.height
+        val cy = h * centerRatio
 
-        // CRT Reticle Grid
+        // Studio CRT Reticle Grid
         val gridColor = Color.White.copy(alpha = 0.06f)
         for (i in 1 until 6) {
             val y = (h / 6f) * i
@@ -333,23 +392,87 @@ private fun CrtOscilloscopeCanvas(audio: AudioFrame, palette: VibePalette) {
             val x = (w / 8f) * j
             drawLine(gridColor, Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
         }
-        drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, h * 0.5f), Offset(w, h * 0.5f), strokeWidth = 1.5f)
+        drawLine(Color.White.copy(alpha = 0.14f), Offset(0f, cy), Offset(w, cy), strokeWidth = 1.5f)
         drawLine(Color.White.copy(alpha = 0.14f), Offset(w * 0.5f, 0f), Offset(w * 0.5f, h), strokeWidth = 1.5f)
 
-        val wave = audio.waveform
-        val path = Path()
-        val cy = h * 0.5f
-        val step = w / (wave.size - 1).coerceAtLeast(1)
-        for (i in wave.indices) {
-            val x = i * step
-            val y = cy + wave[i] * (h * 0.34f)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        // 1. Rising-edge zero-crossing trigger lock on raw 1024-byte PCM -> stops frantic phase jumping!
+        val raw = audio.rawWave1024
+        var triggerIdx = 0
+        var bestSlope = -1f
+        val searchLimit = (raw.size - 400).coerceAtLeast(1)
+        for (i in 8 until searchLimit) {
+            val prev = ((raw[i - 1].toInt() and 0xFF) - 128) / 128f
+            val cur = ((raw[i].toInt() and 0xFF) - 128) / 128f
+            if (prev <= 0f && cur > 0f) {
+                val slope = cur - prev
+                if (slope > bestSlope) {
+                    bestSlope = slope
+                    triggerIdx = i
+                }
+            }
         }
 
-        // Authentic 3-pass additive phosphor CRT electron beam
-        drawPath(path, color = palette.vibrant.copy(alpha = 0.18f), style = Stroke(width = 24f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(path, color = palette.vibrant.copy(alpha = 0.85f), style = Stroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(path, color = Color.White, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // 2. Sample 384 PCM points (4x oversampled into 96 screen points) + 5-tap Gaussian low-pass filter
+        val pts = smoothed.size
+        val windowSamples = 384
+        val rawDown = FloatArray(pts)
+        for (i in 0 until pts) {
+            val srcStart = triggerIdx + (i * windowSamples) / pts
+            var sum = 0f
+            for (k in 0 until 4) {
+                val idx = (srcStart + k).coerceIn(0, raw.lastIndex)
+                sum += ((raw[idx].toInt() and 0xFF) - 128) / 128f
+            }
+            rawDown[i] = sum * 0.25f
+        }
+
+        for (i in 0 until pts) {
+            val m2 = rawDown[(i - 2).coerceAtLeast(0)]
+            val m1 = rawDown[(i - 1).coerceAtLeast(0)]
+            val c0 = rawDown[i]
+            val p1 = rawDown[(i + 1).coerceAtMost(pts - 1)]
+            val p2 = rawDown[(i + 2).coerceAtMost(pts - 1)]
+            val spatial = m2 * 0.10f + m1 * 0.20f + c0 * 0.40f + p1 * 0.20f + p2 * 0.10f
+
+            // Taper edges gently into the reticle for a polished, readable ribbon
+            val edgeTaper = kotlin.math.sin((i.toFloat() / (pts - 1)) * Math.PI).toFloat().coerceIn(0f, 1f)
+            val target = spatial * (0.28f + 0.72f * edgeTaper)
+
+            // Phosphor persistence trail + liquid exponential temporal smoothing
+            trail[i] += (smoothed[i] - trail[i]) * 0.14f
+            smoothed[i] += (target - smoothed[i]) * 0.26f
+        }
+
+        val amp = h * if (isImmersive && hudVisible) 0.21f else 0.26f
+        val step = w / (pts - 1).coerceAtLeast(1)
+
+        // Build smooth quadratic Bezier path for ghost phosphor trail & main beam
+        val trailPath = Path()
+        val mainPath = Path()
+        for (i in 0 until pts) {
+            val x = i * step
+            val ty = cy + trail[i] * amp
+            val my = cy + smoothed[i] * amp
+            if (i == 0) {
+                trailPath.moveTo(x, ty)
+                mainPath.moveTo(x, my)
+            } else {
+                val px = (i - 1) * step
+                val pty = cy + trail[i - 1] * amp
+                val pmy = cy + smoothed[i - 1] * amp
+                val mx = (px + x) * 0.5f
+                trailPath.quadraticTo(px, pty, mx, (pty + ty) * 0.5f)
+                mainPath.quadraticTo(px, pmy, mx, (pmy + my) * 0.5f)
+            }
+        }
+        trailPath.lineTo(w, cy + trail[pts - 1] * amp)
+        mainPath.lineTo(w, cy + smoothed[pts - 1] * amp)
+
+        // Authentic 4-pass studio CRT phosphor beam (ghost persistence + wide halo + vibrant core + hot white filament)
+        drawPath(trailPath, color = palette.primary.copy(alpha = 0.22f), style = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(mainPath, color = palette.vibrant.copy(alpha = 0.22f), style = Stroke(width = 24f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(mainPath, color = palette.vibrant.copy(alpha = 0.88f), style = Stroke(width = 6.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(mainPath, color = Color.White, style = Stroke(width = 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 

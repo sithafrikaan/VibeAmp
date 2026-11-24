@@ -102,6 +102,7 @@ fun VibeAmpRootScreen(
                 lyricsLoading = ui.lyricsLoading,
                 currentPositionMs = ui.currentPositionMs,
                 isImmersive = true,
+                hudVisible = ui.hudVisible,
                 milkCommandNonce = ui.milkCommandNonce,
                 pendingMilkCommand = ui.pendingMilkCommand,
                 onMilkPresetsReady = viewModel::onMilkPresetsReady,

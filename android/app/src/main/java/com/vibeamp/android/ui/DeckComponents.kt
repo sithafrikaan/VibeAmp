@@ -835,10 +835,14 @@ fun PermissionPrivacyDialog(
         confirmButton = {
             Button(
                 onClick = onContinue,
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accent.copy(alpha = 0.34f),
+                    contentColor = Color.White
+                ),
+                border = androidx.compose.foundation.BorderStroke(1.dp, accent),
                 shape = CircleShape
             ) {
-                Text(ctaLabel, fontWeight = FontWeight.Bold)
+                Text(ctaLabel, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
     )

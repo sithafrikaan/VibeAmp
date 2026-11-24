@@ -123,10 +123,10 @@ class MediaStateRepository(private val context: Context) {
                     ?: 0xFF05D9E8.toInt()
 
                 val pal = VibePalette(
-                    primary = Color(pri),
-                    secondary = Color(sec),
-                    tertiary = Color(ter),
-                    vibrant = Color(vib)
+                    primary = liftColorForDarkUi(pri, minVal = 0.78f, minSat = 0.45f),
+                    secondary = liftColorForDarkUi(sec, minVal = 0.68f, minSat = 0.50f),
+                    tertiary = liftColorForDarkUi(ter, minVal = 0.72f, minSat = 0.38f),
+                    vibrant = liftColorForDarkUi(vib, minVal = 0.88f, minSat = 0.55f)
                 )
                 _extractedPalette.value = pal
                 if (_themeMode.value == ThemePaletteMode.DYNAMIC_ART) {
@@ -135,6 +135,20 @@ class MediaStateRepository(private val context: Context) {
             } catch (_: Exception) {
             }
         }
+    }
+
+    /**
+     * Ensures accents extracted from moody/dark album art (e.g., After Hours) stay luminous and readable
+     * on Obsidian Glass UI buttons, borders, and sliders while preserving the cover's exact hue.
+     */
+    private fun liftColorForDarkUi(argb: Int, minVal: Float, minSat: Float): Color {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(argb, hsv)
+        if (hsv[1] > 0.08f) {
+            hsv[1] = hsv[1].coerceAtLeast(minSat).coerceAtMost(0.92f)
+        }
+        hsv[2] = hsv[2].coerceAtLeast(minVal).coerceAtMost(0.96f)
+        return Color(android.graphics.Color.HSVToColor(hsv))
     }
 
     fun togglePlayPause() {

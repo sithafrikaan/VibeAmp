@@ -1,5 +1,6 @@
 package com.vibeamp.android.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -437,14 +439,21 @@ private fun LocalPlayerSheetContent(
         Button(
             onClick = onPickLocalFiles,
             modifier = Modifier.weight(1f),
-            colors = ButtonDefaults.buttonColors(containerColor = palette.primary)
+            border = BorderStroke(1.dp, palette.vibrant.copy(alpha = 0.85f)),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = palette.primary.copy(alpha = 0.30f),
+                contentColor = Color.White
+            )
         ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Play Local FLAC / MP3", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Play Local FLAC / MP3", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
-        OutlinedButton(onClick = onReturnToSystem) {
-            Text("System Mix", fontSize = 11.5.sp, color = Color.White)
+        OutlinedButton(
+            onClick = onReturnToSystem,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f))
+        ) {
+            Text("System Mix", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
     }
 
@@ -801,21 +810,29 @@ private fun SettingsSheetContent(
     // 6. Keep Screen On (OLED Desk Stand)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Column(Modifier.weight(1f)) {
-            Text("Keep Screen Awake (Desk Stand)", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Text("Prevents screen sleep while visualizing on your S24 Ultra", fontSize = 10.5.sp, color = Color.White.copy(0.55f))
+            Text("Keep Screen Awake (Desk Stand)", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text("Prevents screen sleep while visualizing", fontSize = 10.5.sp, color = Color.White.copy(0.62f))
         }
-        Switch(checked = ui.keepScreenOn, onCheckedChange = { onToggleKeepScreenOn() })
+        Switch(
+            checked = ui.keepScreenOn,
+            onCheckedChange = { onToggleKeepScreenOn() },
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.primary)
+        )
     }
 
     // 7. Enabled Visualizers
-    Text("Header Visualizer Pills", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.8f))
+    Text("Header Visualizer Pills", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.85f))
     VisualizerMode.entries.forEach { vm ->
         Row(
             Modifier.fillMaxWidth().clickable { onToggleVisualizerEnabled(vm) }.padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(checked = vm in ui.enabledVisualizers, onCheckedChange = { onToggleVisualizerEnabled(vm) })
-            Text(vm.fullName, fontSize = 12.sp)
+            Checkbox(
+                checked = vm in ui.enabledVisualizers,
+                onCheckedChange = { onToggleVisualizerEnabled(vm) },
+                colors = CheckboxDefaults.colors(checkedColor = palette.primary, checkmarkColor = Color.White, uncheckedColor = Color.White.copy(0.5f))
+            )
+            Text(vm.fullName, fontSize = 12.sp, color = Color.White.copy(0.92f))
         }
     }
 
@@ -825,11 +842,12 @@ private fun SettingsSheetContent(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = palette.vibrant, modifier = Modifier.size(16.dp))
-            Text("Enable Smart Light Sync", fontSize = 12.sp)
+            Text("Enable Smart Light Sync", fontSize = 12.sp, color = Color.White)
         }
         Switch(
             checked = lightConfig.enabled,
-            onCheckedChange = { onUpdateSmartLights(lightConfig.copy(enabled = it, host = hostDraft)) }
+            onCheckedChange = { onUpdateSmartLights(lightConfig.copy(enabled = it, host = hostDraft)) },
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.primary)
         )
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -846,13 +864,21 @@ private fun SettingsSheetContent(
                 hostDraft = it
                 onUpdateSmartLights(lightConfig.copy(host = it))
             },
-            placeholder = { Text("Device IP (e.g. 192.168.1.50)", fontSize = 11.sp) },
+            placeholder = { Text("Device IP (e.g. 192.168.1.50)", fontSize = 11.sp, color = Color.White.copy(0.45f)) },
             singleLine = true,
             modifier = Modifier.weight(1f),
-            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = palette.vibrant,
+                unfocusedBorderColor = Color.White.copy(0.24f)
+            )
         )
-        OutlinedButton(onClick = onTestSmartLights) {
-            Text("Pulse", fontSize = 11.sp, color = Color.White)
+        OutlinedButton(
+            onClick = onTestSmartLights,
+            border = BorderStroke(1.dp, Color.White.copy(0.30f))
+        ) {
+            Text("Pulse", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
         }
     }
 }

@@ -2,15 +2,24 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body, #milk-canvas {
-      width: 100%;
-      height: 100%;
+    html, body {
+      width: 100vw;
+      height: 100vh;
       overflow: hidden;
       background: #07070b;
+      touch-action: none;
+    }
+    #milk-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
       display: block;
+      background: #07070b;
       touch-action: none;
     }
   </style>
@@ -29,6 +38,9 @@
       let currentIndex = 0;
       let isPaused = false;
       let blendTime = 2.4;
+      let lastCssW = 0;
+      let lastCssH = 0;
+      let reportedError = false;
 
       // Live 1024-byte PCM buffers injected directly from Kotlin Visualizer(0) (Spotify / YTM / Apple / Tidal)
       const waveMono = new Uint8Array(1024);
@@ -40,7 +52,17 @@
 
       let lastNativePushMs = 0;
 
-      // Zero-latency mock AudioContext shim — feeds real Android AudioFlinger PCM straight into Butterchurn!
+      function reportError(msg) {
+        if (reportedError) return;
+        reportedError = true;
+        try {
+          if (window.AndroidMilkBridge && window.AndroidMilkBridge.onError) {
+            window.AndroidMilkBridge.onError(String(msg));
+          }
+        } catch (e) {}
+      }
+
+      // Zero-latency mock AudioContext shim (matches Butterchurn 2.6 constructor expectations)
       function makeAnalyser(buf) {
         return {
           fftSize: 1024,
@@ -67,7 +89,7 @@
         }
       };
 
-      // Fast Base64 -> Uint8Array decoder called at ~60Hz from Kotlin
+      // Fast Base64 -> Uint8Array decoder called from Kotlin AudioCaptureEngine
       window.pushNativeWave = function (b64) {
         if (!b64) return;
         try {
@@ -77,24 +99,39 @@
             const v = bin.charCodeAt(i) & 255;
             waveMono[i] = v;
             waveL[i] = v;
-            // Subtle 2-sample stereo phase offset so stereo MilkDrop waveforms shimmer naturally
+            // Subtle 2-sample stereo spread for rich stereo MilkDrop waveforms
             waveR[i] = bin.charCodeAt((i + 2) % len) & 255;
           }
           lastNativePushMs = performance.now();
         } catch (e) {}
       };
 
-      function resize() {
+      function computeBufferSize() {
+        const cssW = Math.max(canvas.clientWidth || 0, window.innerWidth || 0, 360);
+        const cssH = Math.max(canvas.clientHeight || 0, window.innerHeight || 0, 640);
+        // Cap physical render target to ~1080px tall & align to 16px multiples for Adreno/Mali GPU stability
+        const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+        const scale = Math.min(dpr, 1152 / Math.max(cssW, cssH));
+        const w = Math.max(256, Math.floor((cssW * scale) / 16) * 16);
+        const h = Math.max(256, Math.floor((cssH * scale) / 16) * 16);
+        return { cssW, cssH, w, h };
+      }
+
+      function resize(force) {
         if (!canvas) return;
-        // Cap DPR at 1.45 on QHD+ phone screens -> razor-sharp 1080p-1440p at silky 60fps & cool battery!
-        const dpr = Math.min(1.45, window.devicePixelRatio || 1);
-        const w = Math.max(240, Math.floor(window.innerWidth * dpr));
-        const h = Math.max(240, Math.floor(window.innerHeight * dpr));
-        if (canvas.width !== w || canvas.height !== h) {
-          canvas.width = w;
-          canvas.height = h;
-          if (visualizer) {
-            visualizer.setRendererSize(w, h);
+        const dims = computeBufferSize();
+        if (!force && dims.cssW === lastCssW && dims.cssH === lastCssH && canvas.width === dims.w && canvas.height === dims.h) {
+          return;
+        }
+        lastCssW = dims.cssW;
+        lastCssH = dims.cssH;
+        canvas.width = dims.w;
+        canvas.height = dims.h;
+        if (visualizer) {
+          try {
+            visualizer.setRendererSize(dims.w, dims.h);
+          } catch (e) {
+            reportError('resize: ' + e.message);
           }
         }
       }
@@ -108,7 +145,9 @@
           if (window.AndroidMilkBridge && window.AndroidMilkBridge.onPresetChanged) {
             window.AndroidMilkBridge.onPresetChanged(name);
           }
-        } catch (e) {}
+        } catch (e) {
+          reportError('loadPreset: ' + e.message);
+        }
       }
 
       window.vibeMilk = {
@@ -124,61 +163,113 @@
           if (r === currentIndex) r = (r + 1) % presetKeys.length;
           loadByIndex(r, blendTime);
         },
-        setPaused: function (p) { isPaused = !!p; }
+        setPaused: function (p) { isPaused = !!p; },
+        forceResize: function () { resize(true); }
       };
 
       function init() {
-        const bc = (window.butterchurn && window.butterchurn.default) ? window.butterchurn.default : window.butterchurn;
-        if (!bc || typeof bc.createVisualizer !== 'function') return;
+        try {
+          const bc = (window.butterchurn && window.butterchurn.default) ? window.butterchurn.default : window.butterchurn;
+          if (!bc || typeof bc.createVisualizer !== 'function') {
+            reportError('Butterchurn factory missing');
+            return;
+          }
 
-        if (window.butterchurnPresets) {
-          const bp = window.butterchurnPresets.getPresets ? window.butterchurnPresets : window.butterchurnPresets.default;
-          if (bp && bp.getPresets) Object.assign(presets, bp.getPresets());
-        }
-        if (window.butterchurnPresetsExtra) {
-          const bpe = window.butterchurnPresetsExtra.getPresets ? window.butterchurnPresetsExtra : window.butterchurnPresetsExtra.default;
-          if (bpe && bpe.getPresets) Object.assign(presets, bpe.getPresets());
-        }
+          if (window.butterchurnPresets) {
+            const bp = window.butterchurnPresets.getPresets ? window.butterchurnPresets : window.butterchurnPresets.default;
+            if (bp && bp.getPresets) Object.assign(presets, bp.getPresets());
+          }
+          if (window.butterchurnPresetsExtra) {
+            const bpe = window.butterchurnPresetsExtra.getPresets ? window.butterchurnPresetsExtra : window.butterchurnPresetsExtra.default;
+            if (bpe && bpe.getPresets) Object.assign(presets, bpe.getPresets());
+          }
 
-        presetKeys = Object.keys(presets);
-        resize();
+          presetKeys = Object.keys(presets);
+          if (presetKeys.length === 0) {
+            reportError('No MilkDrop presets loaded');
+            return;
+          }
 
-        visualizer = bc.createVisualizer(nativeAudioCtx, canvas, {
-          width: canvas.width,
-          height: canvas.height,
-          pixelRatio: 1,
-          textureRatio: 1
-        });
+          resize(true);
 
-        // Start on Flexi - alien fish pond if available, else first preset
-        let startIdx = presetKeys.findIndex(k => k.toLowerCase().includes('alien fish pond'));
-        if (startIdx < 0) startIdx = Math.floor(Math.random() * Math.max(1, presetKeys.length));
-        loadByIndex(startIdx, 0.0);
+          // Pre-create WebGL2 with preserveDrawingBuffer:true so Android WebView inside Compose never composites a cleared black frame!
+          const gl = canvas.getContext('webgl2', {
+            alpha: false,
+            antialias: false,
+            depth: false,
+            stencil: false,
+            premultipliedAlpha: false,
+            preserveDrawingBuffer: true,
+            powerPreference: 'high-performance'
+          });
+          if (!gl) {
+            reportError('WebGL2 unavailable on WebView');
+            return;
+          }
 
-        if (window.AndroidMilkBridge && window.AndroidMilkBridge.onPresetsReady) {
-          window.AndroidMilkBridge.onPresetsReady(JSON.stringify(presetKeys), presetKeys[currentIndex] || '');
-        }
+          visualizer = bc.createVisualizer(nativeAudioCtx, canvas, {
+            width: canvas.width,
+            height: canvas.height,
+            pixelRatio: 1,
+            textureRatio: 1
+          });
 
-        window.addEventListener('resize', resize);
+          // Default to iconic Flexi - alien fish pond (or vibrant Flexi/Martin preset)
+          let startIdx = presetKeys.findIndex(k => k.toLowerCase().includes('alien fish pond'));
+          if (startIdx < 0) startIdx = presetKeys.findIndex(k => k.toLowerCase().includes('flexi'));
+          if (startIdx < 0) startIdx = 0;
+          loadByIndex(startIdx, 0.0);
 
-        function loop(now) {
-          requestAnimationFrame(loop);
-          if (isPaused || !visualizer) return;
-          // Gentle ambient wave if no native audio has arrived for >1.5s
-          if (now - lastNativePushMs > 1500) {
-            const t = now * 0.002;
-            for (let i = 0; i < 1024; i++) {
-              const s = Math.sin(i * 0.05 + t) * Math.cos(i * 0.015 - t * 0.7) * 28;
-              const b = Math.max(0, Math.min(255, 128 + s)) | 0;
-              waveMono[i] = b; waveL[i] = b; waveR[i] = b;
+          if (window.AndroidMilkBridge && window.AndroidMilkBridge.onPresetsReady) {
+            window.AndroidMilkBridge.onPresetsReady(JSON.stringify(presetKeys), presetKeys[currentIndex] || '');
+          }
+
+          window.addEventListener('resize', function () { resize(false); });
+          if (typeof ResizeObserver !== 'undefined') {
+            try {
+              new ResizeObserver(function () { resize(false); }).observe(document.documentElement);
+            } catch (e) {}
+          }
+
+          function loop(now) {
+            requestAnimationFrame(loop);
+            if (isPaused || !visualizer) return;
+
+            // Keep canvas synced if Compose resized the WebView after initial mount
+            const cw = canvas.clientWidth || window.innerWidth || 0;
+            const ch = canvas.clientHeight || window.innerHeight || 0;
+            if (cw > 0 && ch > 0 && (cw !== lastCssW || ch !== lastCssH)) {
+              resize(false);
+            }
+
+            // Gentle ambient wave if paused / no native audio arrived recently
+            if (now - lastNativePushMs > 1500) {
+              const t = now * 0.0022;
+              for (let i = 0; i < 1024; i++) {
+                const s = Math.sin(i * 0.045 + t) * Math.cos(i * 0.014 - t * 0.7) * 32;
+                const b = Math.max(0, Math.min(255, 128 + s)) | 0;
+                waveMono[i] = b; waveL[i] = b; waveR[i] = b;
+              }
+            }
+
+            try {
+              visualizer.render({
+                audioLevels: {
+                  timeByteArray: waveMono,
+                  timeByteArrayL: waveL,
+                  timeByteArrayR: waveR
+                }
+              });
+            } catch (e) {
+              reportError('render: ' + e.message);
             }
           }
-          try { visualizer.render(); } catch (e) {}
+          requestAnimationFrame(loop);
+        } catch (err) {
+          reportError('init: ' + err.message);
         }
-        requestAnimationFrame(loop);
       }
 
-      // Also load bespoke Antigravity preset if fetched cleanly
       fetch('antigravity_singularity.json')
         .then(r => r.ok ? r.json() : null)
         .then(obj => {
