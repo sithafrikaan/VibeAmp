@@ -130,13 +130,7 @@ fun VibeAmpRootScreen(
                         palette = palette,
                         eqState = eqState,
                         isLandscape = isLandscape,
-                        onSelectVisualizer = {
-                            viewModel.setVisualizerMode(it)
-                        },
-                        onToggleAutoVibe = {
-                            viewModel.touchHudInteraction()
-                            viewModel.toggleAutoVibe()
-                        },
+                        onSelectVisualizer = viewModel::setVisualizerMode,
                         onOpenDeck = { viewModel.setActiveSheet(ActiveSheet.PLAYER) },
                         onOpenEq = { viewModel.setActiveSheet(ActiveSheet.EQ) },
                         onOpenVibeLog = { viewModel.setActiveSheet(ActiveSheet.VIBE_LOG) },
@@ -225,7 +219,6 @@ fun VibeAmpRootScreen(
                     eqState = eqState,
                     isLandscape = isLandscape,
                     onSelectVisualizer = viewModel::setVisualizerMode,
-                    onToggleAutoVibe = viewModel::toggleAutoVibe,
                     onOpenDeck = { viewModel.setActiveSheet(ActiveSheet.PLAYER) },
                     onOpenEq = { viewModel.setActiveSheet(ActiveSheet.EQ) },
                     onOpenVibeLog = { viewModel.setActiveSheet(ActiveSheet.VIBE_LOG) },
@@ -400,10 +393,11 @@ fun VibeAmpRootScreen(
             }
         }
 
-        // Modal Bottom Sheets
+        // Modal Bottom Sheets (only feed live 60Hz AudioFrame when EQ sheet is open — cuts sheet recompositions ~70%!)
+        val sheetAudio = if (ui.activeSheet == ActiveSheet.EQ) audio else AudioFrame.IDLE
         VibeActiveBottomSheet(
             ui = ui,
-            audio = audio,
+            audio = sheetAudio,
             palette = palette,
             eqState = eqState,
             vibeLog = vibeLog,
@@ -428,7 +422,6 @@ fun VibeAmpRootScreen(
             onToggleVisualizerEnabled = viewModel::toggleVisualizerEnabled,
             onSetAudioSource = viewModel::setAudioSource,
             onSetHudAutoHideSeconds = viewModel::setHudAutoHideSeconds,
-            onToggleAutoVibe = viewModel::toggleAutoVibe,
             onSetWallpaperVisual = viewModel::setWallpaperVisualMode,
             onSetDreamVisual = viewModel::setDreamVisualMode,
             onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,

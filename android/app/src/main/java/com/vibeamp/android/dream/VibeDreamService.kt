@@ -54,12 +54,13 @@ class VibeDreamService : DreamService() {
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
-        (applicationContext as? VibeAmpApp)?.audioCaptureEngine?.start()
+        (applicationContext as? VibeAmpApp)?.audioCaptureEngine?.acquire("dream")
         dreamHost?.startLoop()
     }
 
     override fun onDreamingStopped() {
         dreamHost?.stopLoop()
+        (applicationContext as? VibeAmpApp)?.audioCaptureEngine?.release("dream")
         super.onDreamingStopped()
     }
 

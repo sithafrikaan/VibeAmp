@@ -61,7 +61,6 @@ data class VibeUiState(
     val deckSkin: DeckSkin = DeckSkin.OBSIDIAN,
     val vuStyle: VuStyle = VuStyle.SEGMENTED,
     val themeMode: ThemePaletteMode = ThemePaletteMode.DYNAMIC_ART,
-    val autoVibeEnabled: Boolean = false,
     val hudVisible: Boolean = true,
     val keepScreenOn: Boolean = true,
     val activeSheet: ActiveSheet = ActiveSheet.NONE,
@@ -106,15 +105,23 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         _ui = MutableStateFlow(initial)
         ui = _ui.asStateFlow()
 
-        // Immediately restore saved Theme & Audio Capture Source into app repositories!
+        // Immediately restore saved Theme, Audio Source & Smart Lights config into app repositories!
         app.mediaRepository.setThemeMode(initial.themeMode)
         val savedSource = enumByNameOrDefault(prefs.getString("audio_source", null), AudioCaptureSource.SYSTEM_MIX)
         app.audioCaptureEngine.setSource(savedSource)
+        val savedLightHost = prefs.getString("light_host", "") ?: ""
+        val savedLightProto = prefs.getString("light_proto", "wled") ?: "wled"
+        val savedLightEnabled = prefs.getBoolean("light_enabled", false)
+        if (savedLightHost.isNotBlank() || savedLightEnabled) {
+            app.smartLightsBridge.updateConfig(
+                SmartLightConfig(enabled = savedLightEnabled, protocol = savedLightProto, host = savedLightHost)
+            )
+        }
 
         refreshPermissions()
         startPositionAndLogTicker()
         observeTrackForLyrics()
-        observeAudioForLightsAndAutoVibe()
+        observeAudioForLights()
         restartAutoCycleJob(initial.autoCycleSeconds)
         scheduleHudAutoHide()
     }
@@ -168,7 +175,6 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
             deckSkin = skin,
             vuStyle = vu,
             themeMode = theme,
-            autoVibeEnabled = prefs.getBoolean("auto_vibe", false),
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
             dockStageWeight = prefs.getFloat("dock_stage_weight", 0.56f).coerceIn(0.32f, 0.72f)
         )
@@ -231,17 +237,18 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         val hasNotif = VibeMediaNotificationListener.isNotificationAccessEnabled(app)
         _ui.update { it.copy(hasAudioPermission = hasAudio, hasNotificationAccess = hasNotif) }
         if (hasAudio) {
-            app.audioCaptureEngine.start()
+            app.audioCaptureEngine.acquire("activity")
         }
     }
 
     fun onResume() {
         refreshPermissions()
-        app.audioCaptureEngine.start()
+        app.audioCaptureEngine.acquire("activity")
     }
 
     fun onPause() {
-        app.audioCaptureEngine.stop()
+        // Release only the main activity lease so Live Wallpaper & Charging Stand never lose audio!
+        app.audioCaptureEngine.release("activity")
     }
 
     fun setLayoutMode(mode: LayoutMode) {
@@ -501,16 +508,6 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         app.mediaRepository.setPreferredAppFilter(filter)
     }
 
-    fun toggleAutoVibe() {
-        val next = !_ui.value.autoVibeEnabled
-        prefs.edit().putBoolean("auto_vibe", next).apply()
-        _ui.update { it.copy(autoVibeEnabled = next) }
-        showToast(
-            if (next) "Auto-Vibe ON: Auto-switches visuals to match beat & BPM"
-            else "Auto-Vibe Director Off"
-        )
-    }
-
     fun toggleKeepScreenOn() {
         val next = !_ui.value.keepScreenOn
         prefs.edit().putBoolean("keep_screen_on", next).apply()
@@ -592,8 +589,15 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Smart Lights
-    fun updateSmartLights(config: SmartLightConfig) = app.smartLightsBridge.updateConfig(config)
+    // Smart Lights (persisted across launches!)
+    fun updateSmartLights(config: SmartLightConfig) {
+        prefs.edit()
+            .putBoolean("light_enabled", config.enabled)
+            .putString("light_proto", config.protocol)
+            .putString("light_host", config.host)
+            .apply()
+        app.smartLightsBridge.updateConfig(config)
+    }
     fun testSmartLights() {
         app.smartLightsBridge.sendTestPulse()
         showToast("Sent NEON Cyan Pulse over LAN")
@@ -632,7 +636,10 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
             while (isActive) {
                 val track = trackInfo.value
                 val pos = track.interpolatedPositionMs()
-                _ui.update { it.copy(currentPositionMs = pos) }
+                // Skip redundant StateFlow emissions when paused so idle UI does 0 work!
+                if (_ui.value.currentPositionMs != pos) {
+                    _ui.update { it.copy(currentPositionMs = pos) }
+                }
 
                 tick++
                 if (tick % 4 == 0) {
@@ -651,26 +658,11 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun observeAudioForLightsAndAutoVibe() {
+    private fun observeAudioForLights() {
         viewModelScope.launch {
-            var lastAutoSwitchMs = 0L
             audioFrame.collect { frame ->
-                app.smartLightsBridge.pushColor(activePalette.value.primary, frame.bass)
-
-                if (_ui.value.autoVibeEnabled && !frame.isSilent) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastAutoSwitchMs > 25_000L) {
-                        val target = when {
-                            frame.bass > 0.45f || frame.bpm >= 132 -> VisualizerMode.PLASMA_ORGANIC
-                            frame.bass > 0.30f -> VisualizerMode.ART_FOCUS
-                            frame.bass < 0.16f -> VisualizerMode.AURORA_SILK
-                            else -> VisualizerMode.SPECTRUM_LED
-                        }
-                        if (target != _ui.value.visualizerMode && target in _ui.value.enabledVisualizers) {
-                            lastAutoSwitchMs = now
-                            _ui.update { it.copy(visualizerMode = target) }
-                        }
-                    }
+                if (smartLightConfig.value.enabled) {
+                    app.smartLightsBridge.pushColor(activePalette.value.primary, frame.bass)
                 }
             }
         }

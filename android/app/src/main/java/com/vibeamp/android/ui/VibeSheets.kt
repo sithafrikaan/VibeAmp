@@ -125,7 +125,6 @@ fun VibeActiveBottomSheet(
     onToggleVisualizerEnabled: (VisualizerMode) -> Unit,
     onSetAudioSource: (AudioCaptureSource) -> Unit,
     onSetHudAutoHideSeconds: (Int) -> Unit,
-    onToggleAutoVibe: () -> Unit,
     onSetWallpaperVisual: (AmbientVisualMode) -> Unit,
     onSetDreamVisual: (AmbientVisualMode) -> Unit,
     onToggleKeepScreenOn: () -> Unit,
@@ -225,7 +224,6 @@ fun VibeActiveBottomSheet(
                         onToggleVisualizerEnabled = onToggleVisualizerEnabled,
                         onSetAudioSource = onSetAudioSource,
                         onSetHudAutoHideSeconds = onSetHudAutoHideSeconds,
-                        onToggleAutoVibe = onToggleAutoVibe,
                         onSetWallpaperVisual = onSetWallpaperVisual,
                         onSetDreamVisual = onSetDreamVisual,
                         onToggleKeepScreenOn = onToggleKeepScreenOn,
@@ -789,7 +787,6 @@ private fun SettingsSheetContent(
     onToggleVisualizerEnabled: (VisualizerMode) -> Unit,
     onSetAudioSource: (AudioCaptureSource) -> Unit,
     onSetHudAutoHideSeconds: (Int) -> Unit,
-    onToggleAutoVibe: () -> Unit,
     onSetWallpaperVisual: (AmbientVisualMode) -> Unit,
     onSetDreamVisual: (AmbientVisualMode) -> Unit,
     onToggleKeepScreenOn: () -> Unit,
@@ -866,33 +863,6 @@ private fun SettingsSheetContent(
         }
     }
 
-    // Auto-Vibe Director with plain-English explanation
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(0.05f))
-            .border(0.75.dp, if (ui.autoVibeEnabled) palette.primary else Color.White.copy(0.10f), RoundedCornerShape(12.dp))
-            .clickable(onClick = onToggleAutoVibe)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Auto-Vibe Director (Sparkle Icon)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text(
-                "Automatically switches visualizers every ~25s to match your music's live energy: MilkDrop on heavy bass/drops, Art Halo on grooves, Aurora on chill tracks, and Spectrum on steady beats.",
-                fontSize = 10.5.sp,
-                lineHeight = 14.5.sp,
-                color = Color.White.copy(0.65f)
-            )
-        }
-        Switch(
-            checked = ui.autoVibeEnabled,
-            onCheckedChange = { onToggleAutoVibe() },
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.primary)
-        )
-    }
     ActionTile(
         icon = Icons.Rounded.PictureInPictureAlt,
         title = "Floating Ghost Mini-Bar (Android PiP)",

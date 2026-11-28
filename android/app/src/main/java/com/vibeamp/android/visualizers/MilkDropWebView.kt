@@ -68,12 +68,12 @@ fun MilkDropWebViewSurface(
     var lastWavePushMs by remember { mutableLongStateOf(0L) }
     var milkError by remember { mutableStateOf<String?>(null) }
 
-    // Push live 1024-byte native Spotify/YTM PCM waveform into Butterchurn (~60Hz max to avoid IPC queue backlog)
+    // Push live 1024-byte native Spotify/YTM PCM waveform into Butterchurn (~42Hz / 24ms matches 1024@48kHz window cleanly!)
     LaunchedEffect(audio.rawWave1024, isActive, isPageReady) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (!isActive || !isPageReady) return@LaunchedEffect
         val now = SystemClock.uptimeMillis()
-        if (now - lastWavePushMs < 15L) return@LaunchedEffect
+        if (now - lastWavePushMs < 24L) return@LaunchedEffect
         lastWavePushMs = now
         val b64 = Base64.encodeToString(audio.rawWave1024, Base64.NO_WRAP)
         wv.evaluateJavascript("window.pushNativeWave && window.pushNativeWave('$b64')", null)

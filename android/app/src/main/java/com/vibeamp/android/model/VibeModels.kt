@@ -169,7 +169,11 @@ data class AudioFrame(
     val rawWave1024: ByteArray = ByteArray(1024) { 128.toByte() },
     val sampleRateHz: Int = 48000,
     val activeEngineLabel: String = "AudioFlinger"
-)
+) {
+    companion object {
+        val IDLE = AudioFrame()
+    }
+}
 
 data class EqState(
     val enabled: Boolean = false,

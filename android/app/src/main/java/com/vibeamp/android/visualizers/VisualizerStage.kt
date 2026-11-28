@@ -381,9 +381,12 @@ private fun CrtOscilloscopeCanvas(
     isImmersive: Boolean,
     hudVisible: Boolean
 ) {
-    // Persistent temporal smoothing buffer (96 clean samples) for calm, liquid studio CRT phosphor!
+    // Persistent temporal smoothing & reusable zero-GC buffers for calm, liquid 120Hz studio CRT phosphor!
     val smoothed = remember { FloatArray(96) }
     val trail = remember { FloatArray(96) }
+    val rawDown = remember { FloatArray(96) }
+    val trailPath = remember { Path() }
+    val mainPath = remember { Path() }
     val centerRatio by animateFloatAsState(
         targetValue = if (isImmersive && hudVisible) 0.42f else 0.50f,
         animationSpec = tween(260),
@@ -428,7 +431,6 @@ private fun CrtOscilloscopeCanvas(
         // 2. Sample 384 PCM points (4x oversampled into 96 screen points) + 5-tap Gaussian low-pass filter
         val pts = smoothed.size
         val windowSamples = 384
-        val rawDown = FloatArray(pts)
         for (i in 0 until pts) {
             val srcStart = triggerIdx + (i * windowSamples) / pts
             var sum = 0f
@@ -459,9 +461,9 @@ private fun CrtOscilloscopeCanvas(
         val amp = h * if (isImmersive && hudVisible) 0.21f else 0.26f
         val step = w / (pts - 1).coerceAtLeast(1)
 
-        // Build smooth quadratic Bezier path for ghost phosphor trail & main beam
-        val trailPath = Path()
-        val mainPath = Path()
+        // Reuse Paths (zero per-frame heap allocations!)
+        trailPath.reset()
+        mainPath.reset()
         for (i in 0 until pts) {
             val x = i * step
             val ty = cy + trail[i] * amp
@@ -735,6 +737,19 @@ private fun AuroraSilkCanvas(audio: AudioFrame, palette: VibePalette) {
         }
     }
     val smoothBands = remember { FloatArray(24) }
+    val ys = remember { FloatArray(40) }
+    val topPath = remember { Path() }
+    val fillPath = remember { Path() }
+    val ribbonColors = remember(palette) {
+        arrayOf(
+            Color(0xFF00F5D4), // Aurora Emerald-Cyan
+            palette.tertiary,
+            palette.primary,
+            Color(0xFF7B2CBF), // Deep Borealis Violet
+            palette.vibrant,
+            palette.secondary
+        )
+    }
 
     Canvas(Modifier.fillMaxSize().background(Color(0xFF03040A))) {
         val w = size.width
@@ -770,18 +785,9 @@ private fun AuroraSilkCanvas(audio: AudioFrame, palette: VibePalette) {
             )
         }
 
-        // 6 Volumetric Silk Northern-Light Ribbons sculpted by real FFT bands
-        val ribbonColors = listOf(
-            Color(0xFF00F5D4), // Aurora Emerald-Cyan
-            palette.tertiary,
-            palette.primary,
-            Color(0xFF7B2CBF), // Deep Borealis Violet
-            palette.vibrant,
-            palette.secondary
-        )
-
+        // 6 Volumetric Silk Northern-Light Ribbons sculpted by real FFT bands (zero per-frame heap churn!)
         val ribbonCount = 6
-        val pts = 40
+        val pts = ys.size
         val stepX = w / (pts - 1).toFloat()
 
         for (r in 0 until ribbonCount) {
@@ -791,20 +797,18 @@ private fun AuroraSilkCanvas(audio: AudioFrame, palette: VibePalette) {
             val freq = 2.4f + r * 0.55f
             val ribbonH = h * (0.19f + bass * 0.11f + (r % 2) * 0.05f)
 
-            val topPath = Path()
-            val fillPath = Path()
-            val ys = FloatArray(pts)
+            topPath.reset()
+            fillPath.reset()
 
             for (i in 0 until pts) {
                 val u = i.toFloat() / (pts - 1)
                 val bandIdx = ((u * 23f).toInt() + r * 3) % 24
                 val e = smoothBands[bandIdx]
-                val env = kotlin.math.sin(u * Math.PI).toFloat() // smooth taper at edges
+                val env = kotlin.math.sin(u * Math.PI).toFloat()
                 val wave1 = sin(u * freq * 3.14159f + ft * speed + r * 1.3f)
                 val wave2 = cos(u * (freq * 1.8f) * 3.14159f - ft * (speed * 0.72f) + r * 2.1f)
                 val audioLift = (e * h * 0.16f + bass * h * 0.055f) * (0.35f + 0.65f * env)
-                val y = yAnchor + (wave1 * 34f + wave2 * 22f) * (0.7f + mid * 0.9f) - audioLift
-                ys[i] = y
+                ys[i] = yAnchor + (wave1 * 34f + wave2 * 22f) * (0.7f + mid * 0.9f) - audioLift
             }
 
             // Build smooth quadratic curves for both luminous top filament & downward volumetric curtain
@@ -849,181 +853,6 @@ private fun AuroraSilkCanvas(audio: AudioFrame, palette: VibePalette) {
                 color = Color.White.copy(alpha = 0.55f + treble * 0.40f),
                 style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
-        }
-    }
-}
-
-// =============================================================================
-// REBUILT AUTHENTIC MOVIE-ACCURATE MATRIX KATAKANA DIGITAL RAIN
-// =============================================================================
-private const val MATRIX_GLYPHS =
-    "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789:=*+-<>¦｜"
-
-private class MatrixStream(
-    var headRow: Float,
-    val speed: Float,
-    val trailLen: Int,
-    val isForeground: Boolean,
-    val glyphs: IntArray
-)
-
-@Composable
-private fun MatrixRainCanvas(audio: AudioFrame) {
-    val bgCols = 38
-    val fgCols = 24
-    val maxRows = 72
-
-    val bgStreams = remember {
-        Array(bgCols) {
-            MatrixStream(
-                headRow = Random.nextFloat() * maxRows,
-                speed = 0.24f + Random.nextFloat() * 0.26f,
-                trailLen = 12 + Random.nextInt(12),
-                isForeground = false,
-                glyphs = IntArray(maxRows) { Random.nextInt(MATRIX_GLYPHS.length) }
-            )
-        }
-    }
-    val fgStreams = remember {
-        Array(fgCols) {
-            MatrixStream(
-                headRow = Random.nextFloat() * maxRows,
-                speed = 0.48f + Random.nextFloat() * 0.52f,
-                trailLen = 16 + Random.nextInt(14),
-                isForeground = true,
-                glyphs = IntArray(maxRows) { Random.nextInt(MATRIX_GLYPHS.length) }
-            )
-        }
-    }
-
-    val bgPaint = remember {
-        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = android.graphics.Typeface.MONOSPACE
-            textAlign = android.graphics.Paint.Align.CENTER
-        }
-    }
-    val fgPaint = remember {
-        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
-            textAlign = android.graphics.Paint.Align.CENTER
-        }
-    }
-    val headGlowPaint = remember {
-        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(95, 0, 255, 70)
-        }
-    }
-
-    var lastTickFlow by remember { mutableFloatStateOf(0f) }
-
-    Canvas(Modifier.fillMaxSize().background(Color(0xFF010402))) {
-        val w = size.width
-        val h = size.height
-        val bass = audio.bass
-        val treble = audio.treble
-        val ft = audio.flowTime
-        val dt = ((ft - lastTickFlow).coerceIn(0f, 0.12f)).let { if (it <= 0f) 0.016f else it }
-        lastTickFlow = ft
-
-        // Subtle CRT green ambient floor haze on bass hits
-        if (bass > 0.08f) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.Transparent,
-                    0.65f to Color(0xFF00240A).copy(alpha = bass * 0.25f),
-                    1.0f to Color(0xFF003B11).copy(alpha = bass * 0.35f)
-                )
-            )
-        }
-
-        drawIntoCanvas { canvas ->
-            val nc = canvas.nativeCanvas
-
-            // 1. Background Parallax Depth Layer (smaller, dimmer emerald streams)
-            val bgColW = w / bgCols
-            val bgCellH = (bgColW * 1.18f).coerceIn(22f, 40f)
-            val bgRowsOnScreen = (h / bgCellH).toInt() + 4
-            bgPaint.textSize = bgCellH * 0.86f
-
-            for (c in 0 until bgCols) {
-                val st = bgStreams[c]
-                val bandBoost = audio.bands24[c % 24]
-                st.headRow += dt * (st.speed * 16f + bass * 8f + bandBoost * 4f)
-                if (st.headRow - st.trailLen > bgRowsOnScreen) {
-                    st.headRow = -Random.nextFloat() * 14f
-                }
-
-                // Live character flickering
-                if (Random.nextFloat() < 0.08f + treble * 0.15f) {
-                    st.glyphs[Random.nextInt(maxRows)] = Random.nextInt(MATRIX_GLYPHS.length)
-                }
-
-                val headIdx = st.headRow.toInt()
-                val cx = (c + 0.5f) * bgColW
-                for (t in 0 until st.trailLen) {
-                    val row = headIdx - t
-                    if (row < 0 || row > bgRowsOnScreen) continue
-                    val y = row * bgCellH
-                    val fade = (1f - t.toFloat() / st.trailLen).coerceIn(0f, 1f)
-                    val alpha = (fade * fade * (105f + bass * 55f)).toInt().coerceIn(8, 165)
-                    bgPaint.color = android.graphics.Color.argb(alpha, 0, (130 + fade * 85).toInt(), 38)
-                    val ch = MATRIX_GLYPHS[st.glyphs[row % maxRows]].toString()
-                    nc.drawText(ch, cx, y, bgPaint)
-                }
-            }
-
-            // 2. Foreground Hero Layer (crisp bold Katakana, blinding white-mint lead glyph + bloom!)
-            val fgColW = w / fgCols
-            val fgCellH = (fgColW * 1.12f).coerceIn(30f, 54f)
-            val fgRowsOnScreen = (h / fgCellH).toInt() + 4
-            fgPaint.textSize = fgCellH * 0.90f
-
-            for (c in 0 until fgCols) {
-                val st = fgStreams[c]
-                val bandBoost = audio.bands24[(c * 2) % 24]
-                st.headRow += dt * (st.speed * 18f + bass * 13f + bandBoost * 7f)
-                if (st.headRow - st.trailLen > fgRowsOnScreen) {
-                    st.headRow = -Random.nextFloat() * 12f
-                }
-
-                // Mutate head + random mid-stream glyphs like live Matrix decoding
-                val headIdx = st.headRow.toInt()
-                if (headIdx in 0 until maxRows && Random.nextFloat() < 0.35f) {
-                    st.glyphs[headIdx % maxRows] = Random.nextInt(MATRIX_GLYPHS.length)
-                }
-                if (Random.nextFloat() < 0.12f + treble * 0.25f) {
-                    st.glyphs[Random.nextInt(maxRows)] = Random.nextInt(MATRIX_GLYPHS.length)
-                }
-
-                val cx = (c + 0.5f) * fgColW
-                for (t in 0 until st.trailLen) {
-                    val row = headIdx - t
-                    if (row < 0 || row > fgRowsOnScreen) continue
-                    val y = row * fgCellH
-                    val ch = MATRIX_GLYPHS[st.glyphs[row % maxRows]].toString()
-
-                    if (t == 0) {
-                        // Soft emerald bloom halo behind lead glyph
-                        headGlowPaint.alpha = (65 + (bass * 95).toInt()).coerceIn(65, 165)
-                        nc.drawCircle(cx, y - fgCellH * 0.30f, fgCellH * 0.62f, headGlowPaint)
-                        // Blinding white-mint lead character!
-                        fgPaint.color = android.graphics.Color.argb(255, 232, 255, 238)
-                        nc.drawText(ch, cx, y, fgPaint)
-                    } else if (t <= 2) {
-                        // Electric neon Matrix green right behind lead
-                        fgPaint.color = android.graphics.Color.argb(245, 70, 255, 115)
-                        nc.drawText(ch, cx, y, fgPaint)
-                    } else {
-                        val fade = (1f - t.toFloat() / st.trailLen).coerceIn(0f, 1f)
-                        val curve = fade * fade
-                        val alpha = (curve * (215f + bass * 40f)).toInt().coerceIn(10, 245)
-                        val g = (85 + fade * 170).toInt().coerceIn(85, 255)
-                        val b = (18 + fade * 45).toInt().coerceIn(18, 70)
-                        fgPaint.color = android.graphics.Color.argb(alpha, 0, g, b)
-                        nc.drawText(ch, cx, y, fgPaint)
-                    }
-                }
-            }
         }
     }
 }

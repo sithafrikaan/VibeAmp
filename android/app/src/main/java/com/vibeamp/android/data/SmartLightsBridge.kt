@@ -28,6 +28,8 @@ class SmartLightsBridge {
     val config: StateFlow<SmartLightConfig> = _config.asStateFlow()
 
     private var socket: DatagramSocket? = null
+    private var cachedHost: String = ""
+    private var cachedAddr: InetAddress? = null
     private var lastPushMs = 0L
     private var lastR = -1
     private var lastG = -1
@@ -68,6 +70,14 @@ class SmartLightsBridge {
     private fun sendPacket(cfg: SmartLightConfig, r: Int, g: Int, b: Int, bri: Int) {
         try {
             val host = cfg.host.trim()
+            val addr = if (host == cachedHost && cachedAddr != null) {
+                cachedAddr!!
+            } else {
+                InetAddress.getByName(host).also {
+                    cachedHost = host
+                    cachedAddr = it
+                }
+            }
             when (cfg.protocol) {
                 "wled" -> {
                     val sock = socket ?: DatagramSocket().also { socket = it }
@@ -81,13 +91,13 @@ class SmartLightsBridge {
                         buf[off + 1] = g.toByte()
                         buf[off + 2] = b.toByte()
                     }
-                    sock.send(DatagramPacket(buf, buf.size, InetAddress.getByName(host), 21324))
+                    sock.send(DatagramPacket(buf, buf.size, addr, 21324))
                 }
                 "govee" -> {
                     val sock = socket ?: DatagramSocket().also { socket = it }
                     val json = """{"msg":{"cmd":"colorwc","data":{"color":{"r":$r,"g":$g,"b":$b},"colorTemInKelvin":0}}}"""
                     val buf = json.toByteArray()
-                    sock.send(DatagramPacket(buf, buf.size, InetAddress.getByName(host), 4003))
+                    sock.send(DatagramPacket(buf, buf.size, addr, 4003))
                 }
                 "hue" -> {
                     if (cfg.hueApiKey.isBlank()) return

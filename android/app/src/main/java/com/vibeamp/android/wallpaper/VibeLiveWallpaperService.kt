@@ -45,11 +45,12 @@ class VibeLiveWallpaperService : WallpaperService() {
             this.visible = visible
             val app = applicationContext as? VibeAmpApp
             if (visible) {
-                app?.audioCaptureEngine?.start()
+                app?.audioCaptureEngine?.acquire("wallpaper")
                 handler.removeCallbacks(drawRunnable)
                 handler.post(drawRunnable)
             } else {
                 handler.removeCallbacks(drawRunnable)
+                app?.audioCaptureEngine?.release("wallpaper")
             }
         }
 
@@ -64,6 +65,7 @@ class VibeLiveWallpaperService : WallpaperService() {
         override fun onSurfaceDestroyed(holder: SurfaceHolder?) {
             visible = false
             handler.removeCallbacks(drawRunnable)
+            (applicationContext as? VibeAmpApp)?.audioCaptureEngine?.release("wallpaper")
             super.onSurfaceDestroyed(holder)
         }
 

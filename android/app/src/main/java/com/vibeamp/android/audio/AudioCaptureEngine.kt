@@ -68,14 +68,16 @@ class AudioCaptureEngine(private val context: Context) {
     private var isRunning = false
 
     private val vizLock = Any()
+    private val activeClients = mutableSetOf<String>()
     private var visualizer: Visualizer? = null
     private var boundSessionId: Int = -1
     private var audioRecord: AudioRecord? = null
     private var pumpJob: Job? = null
 
-    // Reusable analysis buffers (minimal GC pressure)
+    // Reusable analysis buffers (zero per-frame GC churn!)
     private val rawFft = ByteArray(1024)
     private val rawWave = ByteArray(1024)
+    private val mags = FloatArray(256)
     private val smoothedBands = FloatArray(NUM_BANDS)
     private val waveOut = FloatArray(WAVE_POINTS)
     private val micBuffer = ShortArray(1024)
@@ -135,6 +137,22 @@ class AudioCaptureEngine(private val context: Context) {
         if (isRunning && _captureSource.value == AudioCaptureSource.SYSTEM_MIX && boundSessionId != 0) {
             rebindVisualizer()
         }
+    }
+
+    fun acquire(clientTag: String) {
+        val shouldStart = synchronized(activeClients) {
+            activeClients.add(clientTag)
+            !isRunning
+        }
+        if (shouldStart) start()
+    }
+
+    fun release(clientTag: String) {
+        val shouldStop = synchronized(activeClients) {
+            activeClients.remove(clientTag)
+            activeClients.isEmpty()
+        }
+        if (shouldStop) stop()
     }
 
     fun start() {
@@ -300,7 +318,7 @@ class AudioCaptureEngine(private val context: Context) {
         }
 
         val gain = inputGain
-        val mags = FloatArray(256)
+        mags.fill(0f)
         if (fftOk) {
             // Android Visualizer FFT format: [DC, Nyq, Re1, Im1, Re2, Im2, ...]
             mags[0] = abs(rawFft[0].toInt()) / 128f

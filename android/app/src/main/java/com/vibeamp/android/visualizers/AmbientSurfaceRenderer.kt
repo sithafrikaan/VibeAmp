@@ -59,6 +59,7 @@ class AmbientSurfaceRenderer {
 
     // Aurora state
     private val auroraBands = FloatArray(24)
+    private val auroraYs = FloatArray(36)
     private val starX = FloatArray(56) { Random.nextFloat() }
     private val starY = FloatArray(56) { Random.nextFloat() * 0.72f }
     private val starR = FloatArray(56) { 1.4f + Random.nextFloat() * 2.2f }
@@ -352,9 +353,9 @@ class AmbientSurfaceRenderer {
             palette.vibrant.toArgb(),
             palette.secondary.toArgb()
         )
-        val pts = 36
+        val pts = auroraYs.size
         val stepX = w / (pts - 1)
-        val ys = FloatArray(pts)
+        val ys = auroraYs
 
         for (r in 0 until 6) {
             val cArgb = ribbonColors[r % ribbonColors.size]

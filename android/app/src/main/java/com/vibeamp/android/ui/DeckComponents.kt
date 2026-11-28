@@ -96,7 +96,6 @@ fun VibeTopHeader(
     eqState: EqState,
     isLandscape: Boolean = false,
     onSelectVisualizer: (VisualizerMode) -> Unit,
-    onToggleAutoVibe: () -> Unit,
     onOpenDeck: () -> Unit,
     onOpenEq: () -> Unit,
     onOpenVibeLog: () -> Unit,
@@ -189,7 +188,6 @@ fun VibeTopHeader(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
-                HeaderIconButton(Icons.Rounded.AutoAwesome, "Auto-Vibe", ui.autoVibeEnabled, palette.primary, onToggleAutoVibe)
                 HeaderIconButton(Icons.Rounded.LibraryMusic, "Deck", ui.activeSheet == ActiveSheet.PLAYER, palette.primary, onOpenDeck)
                 HeaderIconButton(Icons.Rounded.Equalizer, "10-Band EQ", eqState.enabled || ui.activeSheet == ActiveSheet.EQ, palette.primary, onOpenEq)
                 HeaderIconButton(Icons.Rounded.BarChart, "Vibe Log", ui.activeSheet == ActiveSheet.VIBE_LOG, palette.primary, onOpenVibeLog)
@@ -249,7 +247,6 @@ fun VibeTopHeader(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                HeaderIconButton(Icons.Rounded.AutoAwesome, "Auto-Vibe", ui.autoVibeEnabled, palette.primary, onToggleAutoVibe)
                 HeaderIconButton(Icons.Rounded.LibraryMusic, "Deck", ui.activeSheet == ActiveSheet.PLAYER, palette.primary, onOpenDeck)
                 HeaderIconButton(Icons.Rounded.Equalizer, "10-Band EQ", eqState.enabled || ui.activeSheet == ActiveSheet.EQ, palette.primary, onOpenEq)
                 HeaderIconButton(Icons.Rounded.BarChart, "Vibe Log", ui.activeSheet == ActiveSheet.VIBE_LOG, palette.primary, onOpenVibeLog)
