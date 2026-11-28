@@ -436,9 +436,9 @@ half4 main(float2 fragCoord) {
 }
 """
 
-    fun createAmbientWallpaperShader(): RuntimeShader = RuntimeShader(OBSIDIAN_FLUID_SRC)
+    fun createMilkWarpShader(): RuntimeShader = RuntimeShader(PLASMA_ORGANIC_SRC)
 
-    fun updateAmbientWallpaperUniforms(
+    fun updateMilkWarpUniforms(
         shader: RuntimeShader,
         width: Float,
         height: Float,
@@ -449,22 +449,20 @@ half4 main(float2 fragCoord) {
     ) {
         shader.setFloatUniform("uResolution", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
         shader.setFloatUniform("uFlowTime", audio.flowTime)
-        shader.setFloatUniform("uBass", audio.bass)
-        shader.setFloatUniform("uMid", audio.mid)
-        shader.setFloatUniform("uTreble", audio.treble)
+        shader.setFloatUniform("uBass", (audio.bass * 1.45f).coerceAtMost(1.35f))
+        shader.setFloatUniform("uMid", (audio.mid * 1.45f).coerceAtMost(1.35f))
+        shader.setFloatUniform("uTreble", (audio.treble * 1.45f).coerceAtMost(1.35f))
         shader.setFloatUniform("uColorA", palette.primary.red, palette.primary.green, palette.primary.blue)
-        shader.setFloatUniform("uColorB", palette.secondary.red, palette.secondary.green, palette.secondary.blue)
-        shader.setFloatUniform("uColorC", palette.vibrant.red, palette.vibrant.green, palette.vibrant.blue)
+        shader.setFloatUniform("uColorB", palette.vibrant.red, palette.vibrant.green, palette.vibrant.blue)
+        shader.setFloatUniform("uColorC", palette.tertiary.red, palette.tertiary.green, palette.tertiary.blue)
         shader.setFloatUniform("uTouch", touchX, touchY)
+        shader.setFloatUniform("uWarp", 2.35f + audio.bass * 0.9f)
+        shader.setFloatUniform("uCellFreq", 3.6f)
+        shader.setFloatUniform("uSwirl", 1.45f)
     }
 
     fun createShaderForMode(mode: VisualizerMode): RuntimeShader {
-        val src = when (mode) {
-            VisualizerMode.PLASMA_ORGANIC -> PLASMA_ORGANIC_SRC
-            VisualizerMode.OUTRUN_3D -> OUTRUN_3D_SRC
-            else -> ULTRABLUR_SRC
-        }
-        return RuntimeShader(src)
+        return RuntimeShader(ULTRABLUR_SRC)
     }
 
     fun updateUniforms(
@@ -481,12 +479,6 @@ half4 main(float2 fragCoord) {
         shader.setFloatUniform("uResolution", width.coerceAtLeast(1f), height.coerceAtLeast(1f))
         shader.setFloatUniform("uFlowTime", audio.flowTime)
         shader.setFloatUniform("uBass", audio.bass)
-
-        if (mode == VisualizerMode.OUTRUN_3D) {
-            shader.setFloatUniform("uMid", audio.mid)
-            shader.setFloatUniform("uTreble", audio.treble)
-        }
-
         shader.setFloatUniform("uColorA", palette.primary.red, palette.primary.green, palette.primary.blue)
         shader.setFloatUniform("uColorB", palette.secondary.red, palette.secondary.green, palette.secondary.blue)
         shader.setFloatUniform("uColorC", palette.vibrant.red, palette.vibrant.green, palette.vibrant.blue)

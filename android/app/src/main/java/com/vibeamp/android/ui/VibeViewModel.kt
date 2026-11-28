@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.vibeamp.android.VibeAmpApp
 import com.vibeamp.android.media.VibeMediaNotificationListener
 import com.vibeamp.android.media.VibePlaybackService
+import com.vibeamp.android.model.AmbientVisualMode
 import com.vibeamp.android.model.ArtStyle
 import com.vibeamp.android.model.AudioCaptureSource
 import com.vibeamp.android.model.DeckSkin
@@ -43,6 +44,8 @@ data class VibeUiState(
     val layoutMode: LayoutMode = LayoutMode.IMMERSIVE,
     val visualizerMode: VisualizerMode = VisualizerMode.PLASMA_ORGANIC,
     val artStyle: ArtStyle = ArtStyle.HALO,
+    val wallpaperVisualMode: AmbientVisualMode = AmbientVisualMode.MILKDROP,
+    val dreamVisualMode: AmbientVisualMode = AmbientVisualMode.MILKDROP,
     val enabledVisualizers: List<VisualizerMode> = VisualizerMode.entries.toList(),
     val currentPresetIndex: Int = 0,
     val favoritePresetIds: Set<String> = emptySet(),
@@ -120,6 +123,8 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         val layout = enumByNameOrDefault(prefs.getString("layout_mode", null), LayoutMode.IMMERSIVE)
         val savedVis = enumByNameOrDefault(prefs.getString("visualizer_mode", null), VisualizerMode.PLASMA_ORGANIC)
         val artStyle = enumByNameOrDefault(prefs.getString("art_style", null), ArtStyle.HALO)
+        val wallpaperVisual = enumByNameOrDefault(prefs.getString("wallpaper_visual", null), AmbientVisualMode.MILKDROP)
+        val dreamVisual = enumByNameOrDefault(prefs.getString("dream_visual", null), AmbientVisualMode.MILKDROP)
         val skin = enumByNameOrDefault(prefs.getString("deck_skin", null), DeckSkin.OBSIDIAN)
         val vu = enumByNameOrDefault(prefs.getString("vu_style", null), VuStyle.SEGMENTED)
         val theme = enumByNameOrDefault(prefs.getString("theme_mode", null), ThemePaletteMode.DYNAMIC_ART)
@@ -151,6 +156,8 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
             layoutMode = layout,
             visualizerMode = activeVis,
             artStyle = artStyle,
+            wallpaperVisualMode = wallpaperVisual,
+            dreamVisualMode = dreamVisual,
             enabledVisualizers = enabledList,
             currentMilkPresetName = savedPreset ?: "Flexi - alien fish pond",
             favoriteMilkPresets = favs,
@@ -260,6 +267,18 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(artStyle = style) }
         touchHudInteraction()
         showToast("Art View: ${style.label}")
+    }
+
+    fun setWallpaperVisualMode(mode: AmbientVisualMode) {
+        prefs.edit().putString("wallpaper_visual", mode.name).apply()
+        _ui.update { it.copy(wallpaperVisualMode = mode) }
+        showToast("Live Wallpaper: ${mode.label}")
+    }
+
+    fun setDreamVisualMode(mode: AmbientVisualMode) {
+        prefs.edit().putString("dream_visual", mode.name).apply()
+        _ui.update { it.copy(dreamVisualMode = mode) }
+        showToast("Charging Stand: ${mode.label}")
     }
 
     fun toggleArtStyle() {
@@ -486,7 +505,10 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         val next = !_ui.value.autoVibeEnabled
         prefs.edit().putBoolean("auto_vibe", next).apply()
         _ui.update { it.copy(autoVibeEnabled = next) }
-        showToast(if (next) "Auto-Vibe Director Active" else "Auto-Vibe Paused")
+        showToast(
+            if (next) "Auto-Vibe ON: Auto-switches visuals to match beat & BPM"
+            else "Auto-Vibe Director Off"
+        )
     }
 
     fun toggleKeepScreenOn() {
@@ -642,7 +664,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
                             frame.bass > 0.45f || frame.bpm >= 132 -> VisualizerMode.PLASMA_ORGANIC
                             frame.bass > 0.30f -> VisualizerMode.ART_FOCUS
                             frame.bass < 0.16f -> VisualizerMode.AURORA_SILK
-                            else -> VisualizerMode.OUTRUN_3D
+                            else -> VisualizerMode.SPECTRUM_LED
                         }
                         if (target != _ui.value.visualizerMode && target in _ui.value.enabledVisualizers) {
                             lastAutoSwitchMs = now

@@ -1,20 +1,21 @@
 package com.vibeamp.android.wallpaper
 
-import android.graphics.Paint
-import android.graphics.RuntimeShader
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.service.wallpaper.WallpaperService
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import com.vibeamp.android.VibeAmpApp
-import com.vibeamp.android.model.VisualizerMode
-import com.vibeamp.android.visualizers.AgslShaders
+import com.vibeamp.android.model.AmbientVisualMode
+import com.vibeamp.android.visualizers.AmbientSurfaceRenderer
 
 /**
- * VibeAmp NEON Native Live Wallpaper Service
- * Renders our GPU AGSL Obsidian Ferrofluid shader directly onto the Android Home & Lock Screen
- * via hardware-accelerated Canvas (lockHardwareCanvas) — automatically pauses at 0% GPU when hidden!
+ * VibeAmp Live Wallpaper Service (Home & Lock Screen)
+ *
+ * Defaults to MilkDrop (native GPU warp + live audio waveform ribbons) and switches INSTANTLY
+ * whenever you pick MilkDrop / Art (Halo Ring) / Aurora / Spectrum in VibeAmp Settings!
+ * Automatically pauses at 0% GPU whenever the Home/Lock screen is hidden.
  */
 class VibeLiveWallpaperService : WallpaperService() {
 
@@ -23,9 +24,9 @@ class VibeLiveWallpaperService : WallpaperService() {
     inner class VibeWallpaperEngine : Engine() {
 
         private val handler = Handler(Looper.getMainLooper())
-        private val shader: RuntimeShader = AgslShaders.createAmbientWallpaperShader()
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.shader = this@VibeWallpaperEngine.shader
+        private val renderer = AmbientSurfaceRenderer()
+        private val prefs by lazy {
+            applicationContext.getSharedPreferences("vibeamp_settings_v1", Context.MODE_PRIVATE)
         }
 
         private var visible = false
@@ -36,7 +37,7 @@ class VibeLiveWallpaperService : WallpaperService() {
             override fun run() {
                 if (!visible) return
                 drawFrame()
-                handler.postDelayed(this, 16L) // Silky ~60fps wallpaper cap to protect battery
+                handler.postDelayed(this, 16L) // Silky ~60fps battery-friendly cadence
             }
         }
 
@@ -66,6 +67,11 @@ class VibeLiveWallpaperService : WallpaperService() {
             super.onSurfaceDestroyed(holder)
         }
 
+        private fun resolveVisualMode(): AmbientVisualMode {
+            val saved = prefs.getString("wallpaper_visual", null)
+            return AmbientVisualMode.entries.firstOrNull { it.name == saved } ?: AmbientVisualMode.MILKDROP
+        }
+
         private fun drawFrame() {
             val holder = surfaceHolder ?: return
             val app = applicationContext as? VibeAmpApp ?: return
@@ -76,21 +82,23 @@ class VibeLiveWallpaperService : WallpaperService() {
             } ?: return
 
             try {
-                val w = canvas.width.toFloat()
-                val h = canvas.height.toFloat()
+                val w = canvas.width.toFloat().coerceAtLeast(1f)
+                val h = canvas.height.toFloat().coerceAtLeast(1f)
                 val audio = app.audioCaptureEngine.audioFrame.value
                 val palette = app.mediaRepository.activePalette.value
+                val track = app.mediaRepository.trackInfo.value
 
-                AgslShaders.updateAmbientWallpaperUniforms(
-                    shader = shader,
+                renderer.draw(
+                    canvas = canvas,
+                    mode = resolveVisualMode(),
                     width = w,
                     height = h,
                     audio = audio,
                     palette = palette,
+                    track = track,
                     touchX = touchX,
                     touchY = touchY
                 )
-                canvas.drawRect(0f, 0f, w, h, paint)
             } finally {
                 try {
                     holder.unlockCanvasAndPost(canvas)

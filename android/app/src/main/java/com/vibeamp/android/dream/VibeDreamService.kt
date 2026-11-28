@@ -1,16 +1,25 @@
 package com.vibeamp.android.dream
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RuntimeShader
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.service.dreams.DreamService
+import android.util.Base64
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import com.vibeamp.android.VibeAmpApp
-import com.vibeamp.android.model.VisualizerMode
-import com.vibeamp.android.visualizers.AgslShaders
+import com.vibeamp.android.model.AmbientVisualMode
+import com.vibeamp.android.visualizers.AmbientSurfaceRenderer
+import org.json.JSONObject
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.cos
@@ -19,82 +28,178 @@ import kotlin.math.sin
 /**
  * VibeAmp Charging Stand / "While Docked" Android Screen Saver (DreamService)
  *
- * Activates automatically whenever your Samsung S24 Ultra is charging or on a desk stand
- * (Settings -> Display -> Screen saver -> VibeAmp Charging Stand Visualizer).
- * Features:
- *  - Live audio-reactive Obsidian Ferrofluid AGSL GPU shader
- *  - Minimalist Digital Clock + Live Now Playing Track & Artist
- *  - Subtle AMOLED burn-in pixel-orbit shifting & dim night-safe veil
+ * - Defaults to REAL Butterchurn MilkDrop 2 (500+ Winamp presets synced live to your audio!)
+ * - Switchable in VibeAmp Settings to Art (Halo Ring), Aurora, or Spectrum!
+ * - Floating OLED burn-in-safe drifting Digital Clock + Live Now Playing Track overlay
  */
 class VibeDreamService : DreamService() {
 
-    private var dreamView: VibeDreamCanvasView? = null
+    private var dreamHost: VibeDreamHostView? = null
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         isInteractive = false
         isFullscreen = true
-        isScreenBright = false // Nightstand-friendly OLED dimming!
+        isScreenBright = false // Nightstand-friendly OLED dimming
 
-        val view = VibeDreamCanvasView(this)
-        dreamView = view
-        setContentView(view)
+        val prefs = applicationContext.getSharedPreferences("vibeamp_settings_v1", Context.MODE_PRIVATE)
+        val savedMode = prefs.getString("dream_visual", null)
+        val mode = AmbientVisualMode.entries.firstOrNull { it.name == savedMode } ?: AmbientVisualMode.MILKDROP
+        val lastPreset = prefs.getString("last_milk_preset", null)
+
+        val host = VibeDreamHostView(this, mode, lastPreset)
+        dreamHost = host
+        setContentView(host)
     }
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
         (applicationContext as? VibeAmpApp)?.audioCaptureEngine?.start()
-        dreamView?.startLoop()
+        dreamHost?.startLoop()
     }
 
     override fun onDreamingStopped() {
-        dreamView?.stopLoop()
+        dreamHost?.stopLoop()
         super.onDreamingStopped()
     }
 
-    private class VibeDreamCanvasView(context: Context) : View(context) {
-        private val shader: RuntimeShader = AgslShaders.createAmbientWallpaperShader()
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = this@VibeDreamCanvasView.shader }
-        private val veilPaint = Paint().apply { color = Color.argb(120, 4, 4, 8) }
+    override fun onDetachedFromWindow() {
+        dreamHost?.destroyResources()
+        dreamHost = null
+        super.onDetachedFromWindow()
+    }
 
-        private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(235, 255, 255, 255)
-            textSize = 156f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create("sans-serif-thin", Typeface.BOLD)
-        }
-        private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(225, 255, 255, 255)
-            textSize = 44f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        private val artistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(175, 220, 225, 240)
-            textSize = 32f
-            textAlign = Paint.Align.CENTER
-        }
+    @SuppressLint("SetJavaScriptEnabled")
+    private class VibeDreamHostView(
+        context: Context,
+        private val mode: AmbientVisualMode,
+        private val initialMilkPreset: String?
+    ) : FrameLayout(context) {
 
-        private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+        private val handler = Handler(Looper.getMainLooper())
+        private var milkWebView: WebView? = null
+        private var milkPageReady = false
+        private val overlayView: DreamOverlayView
         private var running = false
+        private var frameCount = 0
+
+        init {
+            setBackgroundColor(Color.parseColor("#040408"))
+
+            if (mode == AmbientVisualMode.MILKDROP) {
+                val wv = WebView(context).apply {
+                    layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                    setBackgroundColor(Color.parseColor("#07070B"))
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
+                        allowFileAccess = true
+                        @Suppress("DEPRECATION")
+                        allowFileAccessFromFileURLs = true
+                        @Suppress("DEPRECATION")
+                        allowUniversalAccessFromFileURLs = true
+                        cacheMode = WebSettings.LOAD_NO_CACHE
+                        mediaPlaybackRequiresUserGesture = false
+                    }
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            milkPageReady = true
+                            view?.evaluateJavascript("window.vibeMilk && window.vibeMilk.forceResize()", null)
+                            if (!initialMilkPreset.isNullOrBlank()) {
+                                val q = JSONObject.quote(initialMilkPreset)
+                                view?.evaluateJavascript("window.vibeMilk && window.vibeMilk.loadPresetByName($q, 0.0)", null)
+                            }
+                        }
+                    }
+                    loadUrl("file:///android_asset/milkdrop/index.html")
+                }
+                milkWebView = wv
+                addView(wv)
+            }
+
+            overlayView = DreamOverlayView(context, mode)
+            overlayView.layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            addView(overlayView)
+        }
+
         private val ticker = object : Runnable {
             override fun run() {
                 if (!running) return
-                invalidate()
-                postDelayed(this, 24L) // ~42fps ultra-low-heat charging stand cadence
+                frameCount++
+                val app = context.applicationContext as? VibeAmpApp
+                val wv = milkWebView
+                if (wv != null && milkPageReady && app != null) {
+                    val wave = app.audioCaptureEngine.audioFrame.value.rawWave1024
+                    val b64 = Base64.encodeToString(wave, Base64.NO_WRAP)
+                    wv.evaluateJavascript("window.pushNativeWave && window.pushNativeWave('$b64')", null)
+                    // Gentle auto-shuffle every ~90s on the charging stand so OLED stays fresh!
+                    if (frameCount % 3600 == 0) {
+                        wv.evaluateJavascript("window.vibeMilk && window.vibeMilk.randomPreset()", null)
+                    }
+                }
+                overlayView.invalidate()
+                handler.postDelayed(this, 24L) // ~42fps ultra-low-heat charging stand cadence
             }
         }
 
         fun startLoop() {
             running = true
-            removeCallbacks(ticker)
-            post(ticker)
+            milkWebView?.onResume()
+            milkWebView?.resumeTimers()
+            handler.removeCallbacks(ticker)
+            handler.post(ticker)
         }
 
         fun stopLoop() {
             running = false
-            removeCallbacks(ticker)
+            handler.removeCallbacks(ticker)
+            milkWebView?.onPause()
         }
+
+        fun destroyResources() {
+            stopLoop()
+            milkWebView?.apply {
+                loadUrl("about:blank")
+                destroy()
+            }
+            milkWebView = null
+        }
+    }
+
+    private class DreamOverlayView(
+        context: Context,
+        private val mode: AmbientVisualMode
+    ) : View(context) {
+
+        private val renderer = if (mode != AmbientVisualMode.MILKDROP) AmbientSurfaceRenderer() else null
+        private val veilPaint = Paint().apply {
+            color = if (mode == AmbientVisualMode.MILKDROP) Color.argb(110, 4, 4, 8) else Color.argb(65, 4, 4, 8)
+        }
+        private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(240, 255, 255, 255)
+            textSize = 148f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create("sans-serif-thin", Typeface.BOLD)
+            setShadowLayer(18f, 0f, 4f, Color.argb(180, 0, 0, 0))
+        }
+        private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(235, 255, 255, 255)
+            textSize = 42f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(12f, 0f, 3f, Color.argb(190, 0, 0, 0))
+        }
+        private val artistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(190, 220, 225, 240)
+            textSize = 30f
+            textAlign = Paint.Align.CENTER
+            setShadowLayer(10f, 0f, 2f, Color.argb(180, 0, 0, 0))
+        }
+        private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -105,32 +210,37 @@ class VibeDreamService : DreamService() {
             val palette = app.mediaRepository.activePalette.value
             val track = app.mediaRepository.trackInfo.value
 
-            AgslShaders.updateAmbientWallpaperUniforms(
-                shader = shader,
+            renderer?.draw(
+                canvas = canvas,
+                mode = mode,
                 width = w,
                 height = h,
                 audio = audio,
                 palette = palette,
+                track = track,
                 touchX = w * 0.5f,
                 touchY = h * 0.5f
             )
-            canvas.drawRect(0f, 0f, w, h, bgPaint)
+
             canvas.drawRect(0f, 0f, w, h, veilPaint)
 
-            // Slow AMOLED burn-in protection orbit (±28px over ~2 minutes)
-            val orbitT = System.currentTimeMillis() * 0.00005
-            val shiftX = (sin(orbitT) * 28.0).toFloat()
-            val shiftY = (cos(orbitT * 0.7) * 24.0).toFloat()
+            // Slow AMOLED burn-in pixel-orbit drift (imperceptible, protects OLED display all night!)
+            val driftSec = (System.currentTimeMillis() / 1000.0) * 0.05
+            val driftX = (sin(driftSec) * 26.0).toFloat()
+            val driftY = (cos(driftSec * 0.7) * 22.0).toFloat()
 
-            val cx = w * 0.5f + shiftX
-            val cy = h * 0.44f + shiftY
+            // When Art Halo Ring is centered, tuck the clock gracefully above it!
+            val clockY = if (mode == AmbientVisualMode.ART) h * 0.18f + driftY else h * 0.44f + driftY
+            val trackBaseY = if (mode == AmbientVisualMode.ART) h * 0.84f + driftY else h * 0.56f + driftY
 
-            canvas.drawText(LocalTime.now().format(timeFmt), cx, cy, clockPaint)
-            if (!track.title.startsWith("Waiting")) {
-                canvas.drawText(track.title.take(36), cx, cy + 88f, titlePaint)
-                canvas.drawText("${track.artist.take(32)} • ${track.sourceAppLabel}", cx, cy + 136f, artistPaint)
+            val timeStr = LocalTime.now().format(timeFmt)
+            canvas.drawText(timeStr, w * 0.5f + driftX, clockY, clockPaint)
+
+            if (track.title.isNotBlank() && !track.title.startsWith("Waiting")) {
+                canvas.drawText(track.title.take(32), w * 0.5f + driftX, trackBaseY, titlePaint)
+                canvas.drawText(track.artist.take(38), w * 0.5f + driftX, trackBaseY + 46f, artistPaint)
             } else {
-                canvas.drawText("VIBEAMP NEON • CHARGING STAND", cx, cy + 88f, artistPaint)
+                canvas.drawText("VibeAmp • Audio-Reactive Stand", w * 0.5f + driftX, trackBaseY, artistPaint)
             }
         }
     }

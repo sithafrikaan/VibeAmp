@@ -13,14 +13,19 @@ enum class ArtStyle(val label: String) {
     CLASSIC("Classic Art")
 }
 
+enum class AmbientVisualMode(val label: String, val desc: String) {
+    MILKDROP("MilkDrop", "Psychedelic audio-reactive visuals"),
+    ART("Art", "Circular album art & Halo spectrum ring"),
+    AURORA("Aurora", "Flowing northern-lights silk ribbons"),
+    SPECTRUM("Spectrum", "24-band LED bars with glass reflection")
+}
+
 enum class VisualizerMode(val label: String, val fullName: String, val isAgsl: Boolean) {
     PLASMA_ORGANIC("MilkDrop", "MilkDrop 2 (500+ Winamp Presets)", false),
     ART_FOCUS("Art", "Album Art & Halo Reactor", false),
     AURORA_SILK("Aurora", "Volumetric Silk Northern Lights", false),
     SPECTRUM_LED("Spectrum", "24-Band Studio LED Spectrum", false),
     CRT_SCOPE("Scope", "Trigger-Locked CRT Oscilloscope", false),
-    MATRIX_RAIN("Matrix", "Matrix Katakana Digital Rain", false),
-    OUTRUN_3D("Outrun 3D", "NEON Outrun 3D Horizon (AGSL)", true),
     SYNCED_LYRICS("Lyrics", "Synced Karaoke Lyrics", false)
 }
 
@@ -57,8 +62,7 @@ enum class DeckSkin(val label: String, val desc: String) {
 
 enum class ThemePaletteMode(val label: String, val desc: String) {
     DYNAMIC_ART("Dynamic Art", "Syncs with active album artwork"),
-    SPECTRAL("Spectral Mood", "Reacts live to frequency balance"),
-    PLEX_SUNSET("Plex Sunset", "Warm amber & crimson"),
+    SPECTRAL("Spectral Mood", "Warm amber & crimson glow"),
     CYBER_NEON("Cyber Neon", "Electric cyan & magenta"),
     DEEP_EMERALD("Deep Emerald", "Lush jade & aurora"),
     MIDNIGHT_VAPOR("Midnight Vapor", "80s hot pink & aqua"),
@@ -85,7 +89,7 @@ data class VibePalette(
 ) {
     companion object {
         fun forMode(mode: ThemePaletteMode): VibePalette = when (mode) {
-            ThemePaletteMode.PLEX_SUNSET, ThemePaletteMode.DYNAMIC_ART, ThemePaletteMode.SPECTRAL -> VibePalette(
+            ThemePaletteMode.DYNAMIC_ART, ThemePaletteMode.SPECTRAL -> VibePalette(
                 primary = Color(0xFFFF5E3A),
                 secondary = Color(0xFFE61450),
                 tertiary = Color(0xFFFFAA00),

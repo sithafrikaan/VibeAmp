@@ -138,8 +138,6 @@ fun VisualizerStage(
             SpectrumLedCanvas(audio = audio, palette = palette, isImmersive = isImmersive, hudVisible = hudVisible)
         } else if (mode == VisualizerMode.CRT_SCOPE) {
             CrtOscilloscopeCanvas(audio = audio, palette = palette, isImmersive = isImmersive, hudVisible = hudVisible)
-        } else if (mode == VisualizerMode.MATRIX_RAIN) {
-            MatrixRainCanvas(audio = audio)
         } else if (mode == VisualizerMode.ART_FOCUS) {
             if (artStyle == ArtStyle.HALO) {
                 HaloReactorCanvas(

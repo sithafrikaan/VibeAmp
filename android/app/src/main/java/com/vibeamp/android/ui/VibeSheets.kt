@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibeamp.android.data.VibeLogSnapshot
+import com.vibeamp.android.model.AmbientVisualMode
 import com.vibeamp.android.model.AudioCaptureSource
 import com.vibeamp.android.model.AudioFrame
 import com.vibeamp.android.model.DeckSkin
@@ -124,6 +125,9 @@ fun VibeActiveBottomSheet(
     onToggleVisualizerEnabled: (VisualizerMode) -> Unit,
     onSetAudioSource: (AudioCaptureSource) -> Unit,
     onSetHudAutoHideSeconds: (Int) -> Unit,
+    onToggleAutoVibe: () -> Unit,
+    onSetWallpaperVisual: (AmbientVisualMode) -> Unit,
+    onSetDreamVisual: (AmbientVisualMode) -> Unit,
     onToggleKeepScreenOn: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
@@ -221,6 +225,9 @@ fun VibeActiveBottomSheet(
                         onToggleVisualizerEnabled = onToggleVisualizerEnabled,
                         onSetAudioSource = onSetAudioSource,
                         onSetHudAutoHideSeconds = onSetHudAutoHideSeconds,
+                        onToggleAutoVibe = onToggleAutoVibe,
+                        onSetWallpaperVisual = onSetWallpaperVisual,
+                        onSetDreamVisual = onSetDreamVisual,
                         onToggleKeepScreenOn = onToggleKeepScreenOn,
                         onRequestAudioPermission = onRequestAudioPermission,
                         onOpenNotificationAccess = onOpenNotificationAccess,
@@ -782,6 +789,9 @@ private fun SettingsSheetContent(
     onToggleVisualizerEnabled: (VisualizerMode) -> Unit,
     onSetAudioSource: (AudioCaptureSource) -> Unit,
     onSetHudAutoHideSeconds: (Int) -> Unit,
+    onToggleAutoVibe: () -> Unit,
+    onSetWallpaperVisual: (AmbientVisualMode) -> Unit,
+    onSetDreamVisual: (AmbientVisualMode) -> Unit,
     onToggleKeepScreenOn: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
@@ -819,7 +829,7 @@ private fun SettingsSheetContent(
         ActionTile(
             icon = Icons.Rounded.Wallpaper,
             title = "Live Wallpaper",
-            subtitle = "Home & Lock Screen",
+            subtitle = "Using: ${ui.wallpaperVisualMode.label}",
             highlight = false,
             accent = palette.primary,
             onClick = onOpenLiveWallpaperPicker,
@@ -828,11 +838,59 @@ private fun SettingsSheetContent(
         ActionTile(
             icon = Icons.Rounded.BatteryChargingFull,
             title = "Charging Stand",
-            subtitle = "Screen Saver (Dream)",
+            subtitle = "Using: ${ui.dreamVisualMode.label}",
             highlight = false,
             accent = palette.primary,
             onClick = onOpenDreamSettings,
             modifier = Modifier.weight(1f)
+        )
+    }
+
+    // Live Wallpaper & Charging Stand Visual Pickers (default: MilkDrop!)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text("Live Wallpaper Visual", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.82f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AmbientVisualMode.entries.forEach { vm ->
+                SmallPill(vm.label, ui.wallpaperVisualMode == vm, palette.primary, Modifier.weight(1f)) {
+                    onSetWallpaperVisual(vm)
+                }
+            }
+        }
+        Text("Charging Stand (Always-On) Visual", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.82f), modifier = Modifier.padding(top = 4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AmbientVisualMode.entries.forEach { vm ->
+                SmallPill(vm.label, ui.dreamVisualMode == vm, palette.primary, Modifier.weight(1f)) {
+                    onSetDreamVisual(vm)
+                }
+            }
+        }
+    }
+
+    // Auto-Vibe Director with plain-English explanation
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(0.05f))
+            .border(0.75.dp, if (ui.autoVibeEnabled) palette.primary else Color.White.copy(0.10f), RoundedCornerShape(12.dp))
+            .clickable(onClick = onToggleAutoVibe)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Auto-Vibe Director (Sparkle Icon)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(
+                "Automatically switches visualizers every ~25s to match your music's live energy: MilkDrop on heavy bass/drops, Art Halo on grooves, Aurora on chill tracks, and Spectrum on steady beats.",
+                fontSize = 10.5.sp,
+                lineHeight = 14.5.sp,
+                color = Color.White.copy(0.65f)
+            )
+        }
+        Switch(
+            checked = ui.autoVibeEnabled,
+            onCheckedChange = { onToggleAutoVibe() },
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.primary)
         )
     }
     ActionTile(
