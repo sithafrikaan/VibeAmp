@@ -1,5 +1,8 @@
 package com.vibeamp.android.media
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +23,7 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.vibeamp.android.VibeAmpApp
+import com.vibeamp.android.data.LocalAudioTrack
 import com.vibeamp.android.model.RadioStation
 import com.vibeamp.android.model.SomaFmStations
 import com.vibeamp.android.model.TrackInfo
@@ -49,6 +53,8 @@ class VibePlaybackService : MediaLibraryService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeStation: RadioStation? = null
     private var reconnectAttempts = 0
+    private var cachedArtUri: String = ""
+    private var cachedArtBitmap: Bitmap? = null
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
         override fun onGetLibraryRoot(
@@ -193,6 +199,32 @@ class VibePlaybackService : MediaLibraryService() {
         }
     }
 
+    fun playLocalLibrary(tracks: List<LocalAudioTrack>, startIndex: Int = 0, shuffle: Boolean = false) {
+        val exo = player ?: return
+        if (tracks.isEmpty()) return
+        activeStation = null
+        reconnectAttempts = 0
+        val queue = if (shuffle) tracks.shuffled() else tracks
+        val safeStart = if (shuffle) 0 else startIndex.coerceIn(0, queue.lastIndex)
+        val items = queue.map { tr ->
+            MediaItem.Builder()
+                .setMediaId(tr.uriString)
+                .setUri(Uri.parse(tr.uriString))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(tr.title)
+                        .setArtist(tr.artist)
+                        .setAlbumTitle(tr.album)
+                        .build()
+                ).build()
+        }
+        exo.shuffleModeEnabled = shuffle
+        exo.setMediaItems(items, safeStart, 0L)
+        exo.prepare()
+        exo.play()
+        pushLocalTrackState()
+    }
+
     fun playLocalUris(uris: List<Pair<Uri, String>>) {
         val exo = player ?: return
         if (uris.isEmpty()) return
@@ -245,23 +277,48 @@ class VibePlaybackService : MediaLibraryService() {
             ?: activeStation?.let { "SomaFM • ${it.name}" }
             ?: "SomaFM / Local Audio"
 
+        val artBmp = if (!isRadio) loadEmbeddedArtCached(item.mediaId) else null
+
         app.mediaRepository.updateFromLocalPlayer(
             TrackInfo(
                 title = liveTitle,
                 artist = liveArtist,
                 album = itemMeta.albumTitle?.toString() ?: "Direct 10-Band EQ DSP",
-                sourceAppLabel = if (isRadio) "VIBEAMP RADIO" else "VIBEAMP DECK",
+                sourceAppLabel = if (isRadio) "VIBEAMP RADIO" else "LOCAL LIBRARY",
                 sourcePackage = packageName,
                 isPlaying = exo.isPlaying,
                 positionMs = exo.currentPosition.coerceAtLeast(0L),
                 durationMs = if (isRadio) 0L else dur,
                 positionTimestampMs = System.currentTimeMillis(),
                 playbackSpeed = 1f,
-                artwork = null,
+                artwork = artBmp,
                 isLocalPlayer = true,
                 isRadio = isRadio
             )
         )
+    }
+
+    private fun loadEmbeddedArtCached(uriString: String): Bitmap? {
+        if (uriString.isBlank() || uriString.startsWith("somafm_")) return null
+        if (uriString == cachedArtUri) return cachedArtBitmap
+        cachedArtUri = uriString
+        cachedArtBitmap = null
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(this, Uri.parse(uriString))
+            val bytes = retriever.embeddedPicture
+            if (bytes != null && bytes.isNotEmpty()) {
+                val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                cachedArtBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            }
+        } catch (_: Exception) {
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+        return cachedArtBitmap
     }
 
     private fun stationToMediaItem(st: RadioStation): MediaItem {

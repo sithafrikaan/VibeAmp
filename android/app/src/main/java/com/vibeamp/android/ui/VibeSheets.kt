@@ -2,6 +2,7 @@ package com.vibeamp.android.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,14 +31,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -46,6 +53,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -72,6 +80,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,6 +90,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibeamp.android.data.LocalAudioTrack
+import com.vibeamp.android.data.LocalLibraryState
 import com.vibeamp.android.data.VibeLogSnapshot
 import com.vibeamp.android.model.AmbientVisualMode
 import com.vibeamp.android.model.AudioCaptureSource
@@ -106,6 +117,7 @@ fun VibeActiveBottomSheet(
     vibeLog: VibeLogSnapshot,
     captureSource: AudioCaptureSource,
     lightConfig: SmartLightConfig,
+    localLibrary: LocalLibraryState,
     onDismiss: () -> Unit,
     onSetEqEnabled: (Boolean) -> Unit,
     onSetEqThreeBand: (Boolean) -> Unit,
@@ -115,6 +127,10 @@ fun VibeActiveBottomSheet(
     onApplyEqPreset: (String) -> Unit,
     onResetEq: () -> Unit,
     onPickLocalFiles: () -> Unit,
+    onPickMusicFolder: () -> Unit,
+    onRescanMusicFolder: () -> Unit,
+    onPlayLocalLibrary: (List<LocalAudioTrack>, Int, Boolean) -> Unit,
+    onLaunchMusicApp: (String) -> Unit,
     onPlayStation: (RadioStation) -> Unit,
     onReturnToSystemAudio: () -> Unit,
     onSelectMilkPreset: (String) -> Unit,
@@ -130,6 +146,7 @@ fun VibeActiveBottomSheet(
     onToggleKeepScreenOn: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onReopenSetupWizard: () -> Unit,
     onOpenLiveWallpaperPicker: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onEnterPipMode: () -> Unit,
@@ -147,29 +164,42 @@ fun VibeActiveBottomSheet(
         contentColor = Color.White,
         dragHandle = null
     ) {
-        if (ui.activeSheet == ActiveSheet.PRESETS || ui.activeSheet == ActiveSheet.LYRICS) {
+        if (ui.activeSheet == ActiveSheet.PRESETS || ui.activeSheet == ActiveSheet.LYRICS || ui.activeSheet == ActiveSheet.PLAYER) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.80f)
+                    .fillMaxHeight(0.84f)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (ui.activeSheet == ActiveSheet.PRESETS) {
-                    PresetsSheetContent(
+                when (ui.activeSheet) {
+                    ActiveSheet.PRESETS -> PresetsSheetContent(
                         ui = ui,
                         palette = palette,
                         onClose = onDismiss,
                         onSelectPreset = onSelectMilkPreset,
                         onToggleFav = onToggleFavMilkPreset
                     )
-                } else {
-                    LyricsSheetContent(
+                    ActiveSheet.LYRICS -> LyricsSheetContent(
                         ui = ui,
                         palette = palette,
                         onClose = onDismiss,
                         onSeekMs = onSeekMs
                     )
+                    ActiveSheet.PLAYER -> LocalPlayerSheetContent(
+                        ui = ui,
+                        localLibrary = localLibrary,
+                        palette = palette,
+                        onClose = onDismiss,
+                        onPickLocalFiles = onPickLocalFiles,
+                        onPickMusicFolder = onPickMusicFolder,
+                        onRescanMusicFolder = onRescanMusicFolder,
+                        onPlayLocalLibrary = onPlayLocalLibrary,
+                        onLaunchMusicApp = onLaunchMusicApp,
+                        onPlayStation = onPlayStation,
+                        onReturnToSystem = onReturnToSystemAudio
+                    )
+                    else -> {}
                 }
             }
         } else {
@@ -194,29 +224,17 @@ fun VibeActiveBottomSheet(
                         onApplyPreset = onApplyEqPreset,
                         onReset = onResetEq
                     )
-                    ActiveSheet.PLAYER -> LocalPlayerSheetContent(
-                        palette = palette,
-                        onClose = onDismiss,
-                        onPickLocalFiles = onPickLocalFiles,
-                        onPlayStation = onPlayStation,
-                        onReturnToSystem = onReturnToSystemAudio
-                    )
                     ActiveSheet.VIBE_LOG -> VibeLogSheetContent(
                         log = vibeLog,
                         palette = palette,
                         onClose = onDismiss
-                    )
-                    ActiveSheet.LYRICS -> LyricsSheetContent(
-                        ui = ui,
-                        palette = palette,
-                        onClose = onDismiss,
-                        onSeekMs = onSeekMs
                     )
                     ActiveSheet.SETTINGS -> SettingsSheetContent(
                         ui = ui,
                         palette = palette,
                         captureSource = captureSource,
                         lightConfig = lightConfig,
+                        localLibrary = localLibrary,
                         onClose = onDismiss,
                         onSetLayout = onSetLayout,
                         onSetSkin = onSetSkin,
@@ -229,13 +247,15 @@ fun VibeActiveBottomSheet(
                         onToggleKeepScreenOn = onToggleKeepScreenOn,
                         onRequestAudioPermission = onRequestAudioPermission,
                         onOpenNotificationAccess = onOpenNotificationAccess,
+                        onPickMusicFolder = onPickMusicFolder,
+                        onReopenSetupWizard = onReopenSetupWizard,
                         onOpenLiveWallpaperPicker = onOpenLiveWallpaperPicker,
                         onOpenDreamSettings = onOpenDreamSettings,
                         onEnterPipMode = onEnterPipMode,
                         onUpdateSmartLights = onUpdateSmartLights,
                         onTestSmartLights = onTestSmartLights
                     )
-                    ActiveSheet.PRESETS, ActiveSheet.NONE -> {}
+                    ActiveSheet.PLAYER, ActiveSheet.PRESETS, ActiveSheet.LYRICS, ActiveSheet.NONE -> {}
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -446,57 +466,267 @@ private fun EqualizerSheetContent(
 }
 
 @Composable
-private fun LocalPlayerSheetContent(
+private fun ColumnScope.LocalPlayerSheetContent(
+    ui: VibeUiState,
+    localLibrary: LocalLibraryState,
     palette: VibePalette,
     onClose: () -> Unit,
     onPickLocalFiles: () -> Unit,
+    onPickMusicFolder: () -> Unit,
+    onRescanMusicFolder: () -> Unit,
+    onPlayLocalLibrary: (List<LocalAudioTrack>, Int, Boolean) -> Unit,
+    onLaunchMusicApp: (String) -> Unit,
     onPlayStation: (RadioStation) -> Unit,
     onReturnToSystem: () -> Unit
 ) {
-    SheetHeader("Lossless Deck & Radio", badge = "ANDROID AUTO READY", badgeGreen = true, onClose = onClose)
+    var activeTab by remember { mutableStateOf(if (localLibrary.tracks.isNotEmpty() || !localLibrary.folderUri.isNullOrBlank()) 0 else 1) }
+    var searchQuery by remember { mutableStateOf("") }
 
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = onPickLocalFiles,
-            modifier = Modifier.weight(1f),
-            border = BorderStroke(1.dp, palette.vibrant.copy(alpha = 0.85f)),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = palette.primary.copy(alpha = 0.30f),
-                contentColor = Color.White
-            )
+    SheetHeader("Music Library & Radio", badge = "ANDROID AUTO READY", badgeGreen = true, onClose = onClose)
+
+    // Quick-Launch Detected Streaming Apps Strip
+    if (ui.detectedMusicApps.isNotEmpty()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Play Local FLAC / MP3", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        }
-        OutlinedButton(
-            onClick = onReturnToSystem,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f))
-        ) {
-            Text("System Mix", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            ui.detectedMusicApps.forEach { app ->
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .clickable { onLaunchMusicApp(app.packageName) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (app.icon != null) {
+                        Image(
+                            bitmap = app.icon.asImageBitmap(),
+                            contentDescription = app.displayName,
+                            modifier = Modifier.size(18.dp).clip(CircleShape)
+                        )
+                    } else {
+                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = palette.vibrant, modifier = Modifier.size(14.dp))
+                    }
+                    Text(app.displayName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                }
+            }
         }
     }
 
-    Text("Curated SomaFM Live Radio", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.75f))
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SomaFmStations.ALL.chunked(2).forEach { pair ->
+    // 2-Tab Switcher: Local Music Folder vs SomaFM Radio
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallPill(
+            label = if (localLibrary.tracks.isNotEmpty()) "Local Music (${localLibrary.tracks.size})" else "Local Music",
+            selected = activeTab == 0,
+            accent = palette.primary,
+            modifier = Modifier.weight(1f)
+        ) { activeTab = 0 }
+        SmallPill(
+            label = "SomaFM Radio (${SomaFmStations.ALL.size})",
+            selected = activeTab == 1,
+            accent = palette.primary,
+            modifier = Modifier.weight(1f)
+        ) { activeTab = 1 }
+    }
+
+    if (activeTab == 0) {
+        val hasFolder = !localLibrary.folderUri.isNullOrBlank()
+        // Folder status + quick actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Button(
+                onClick = onPickMusicFolder,
+                modifier = Modifier.weight(1f),
+                border = BorderStroke(1.dp, palette.vibrant.copy(alpha = 0.85f)),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.primary.copy(alpha = 0.28f),
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (hasFolder) localLibrary.folderName else "Choose Music Folder",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (hasFolder) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        .clickable(onClick = onRescanMusicFolder),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Rescan Folder", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            }
+            OutlinedButton(
+                onClick = onPickLocalFiles,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("Files", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            }
+        }
+
+        if (localLibrary.isScanning) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(color = palette.vibrant, modifier = Modifier.size(30.dp), strokeWidth = 2.5.dp)
+                    Text(
+                        "Scanning \"${localLibrary.folderName}\"... (${localLibrary.scanProgressCount} tracks)",
+                        color = Color.White.copy(0.85f),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        } else if (localLibrary.tracks.isEmpty()) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = Color.White.copy(0.35f), modifier = Modifier.size(38.dp))
+                    Text(
+                        text = if (hasFolder) "No audio files found inside \"${localLibrary.folderName}\"." else "Choose your Music folder once to scan your FLAC, MP3, WAV & M4A tracks automatically.",
+                        color = Color.White.copy(0.65f),
+                        fontSize = 12.5.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            val filtered = remember(localLibrary.tracks, searchQuery) {
+                val q = searchQuery.trim()
+                if (q.isEmpty()) localLibrary.tracks
+                else localLibrary.tracks.filter {
+                    it.title.contains(q, ignoreCase = true) ||
+                        it.artist.contains(q, ignoreCase = true) ||
+                        it.album.contains(q, ignoreCase = true)
+                }
+            }
+
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { st ->
-                    Column(
+                SmallPill("Play All", false, palette.primary, Modifier.weight(1f)) {
+                    onPlayLocalLibrary(filtered, 0, false)
+                }
+                SmallPill("Shuffle All", false, Color(0xFF05D9E8), Modifier.weight(1f)) {
+                    onPlayLocalLibrary(filtered, 0, true)
+                }
+                SmallPill("System Mix", false, Color.White.copy(0.5f), Modifier.weight(1f)) {
+                    onReturnToSystem()
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search tracks, artists, albums...", fontSize = 11.5.sp, color = Color.White.copy(0.45f)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(0.6f), modifier = Modifier.size(17.dp)) },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    { Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Color.White.copy(0.6f), modifier = Modifier.size(16.dp).clickable { searchQuery = "" }) }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = palette.primary,
+                    unfocusedBorderColor = Color.White.copy(0.16f)
+                )
+            )
+
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                itemsIndexed(filtered, key = { _, tr -> tr.uriString }) { idx, tr ->
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(0.06f))
-                            .border(0.75.dp, Color.White.copy(0.10f), RoundedCornerShape(12.dp))
-                            .clickable { onPlayStation(st) }
-                            .padding(11.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                            .background(Color.White.copy(alpha = 0.05f))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
+                            .clickable { onPlayLocalLibrary(filtered, idx, false) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(Icons.Rounded.Radio, contentDescription = null, tint = palette.vibrant, modifier = Modifier.size(14.dp))
-                            Text(st.name, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = palette.vibrant, modifier = Modifier.size(18.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(tr.title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tr.artist, fontSize = 10.5.sp, color = Color.White.copy(0.58f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
-                        Text(st.genre, fontSize = 10.sp, color = Color.White.copy(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (tr.durationMs > 0L) {
+                            Text(
+                                text = formatDurationMs(tr.durationMs),
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color.White.copy(0.50f),
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        // SomaFM Live Radio Tab
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Curated SomaFM Live Radio", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(0.80f))
+            OutlinedButton(
+                onClick = onReturnToSystem,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+            ) {
+                Text("Return to System Mix", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(SomaFmStations.ALL.chunked(2)) { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { st ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(0.06f))
+                                .border(0.75.dp, Color.White.copy(0.10f), RoundedCornerShape(12.dp))
+                                .clickable { onPlayStation(st) }
+                                .padding(11.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = palette.vibrant, modifier = Modifier.size(14.dp))
+                                Text(st.name, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(st.genre, fontSize = 10.sp, color = Color.White.copy(0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -780,6 +1010,7 @@ private fun SettingsSheetContent(
     palette: VibePalette,
     captureSource: AudioCaptureSource,
     lightConfig: SmartLightConfig,
+    localLibrary: LocalLibraryState,
     onClose: () -> Unit,
     onSetLayout: (LayoutMode) -> Unit,
     onSetSkin: (DeckSkin) -> Unit,
@@ -792,20 +1023,22 @@ private fun SettingsSheetContent(
     onToggleKeepScreenOn: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onPickMusicFolder: () -> Unit,
+    onReopenSetupWizard: () -> Unit,
     onOpenLiveWallpaperPicker: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onEnterPipMode: () -> Unit,
     onUpdateSmartLights: (SmartLightConfig) -> Unit,
     onTestSmartLights: () -> Unit
 ) {
-    SheetHeader("VibeAmp Settings", badge = "v3.0", onClose = onClose)
+    SheetHeader("VibeAmp Settings", badge = "v3.1", onClose = onClose)
 
     // 1. Android Permissions & Privacy Promise
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(15.dp))
         Text("100% On-Device • Zero Audio Recording • Zero Data Capture", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00E676))
     }
-    Text("Mainstream App Audio & System Modes", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.vibrant)
+    Text("Mainstream App Audio & Library Setup", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.vibrant)
     ActionTile(
         icon = Icons.Rounded.Mic,
         title = if (ui.hasAudioPermission) "System Audio Tap Connected" else "Enable Live Audio Beat Sync",
@@ -822,6 +1055,26 @@ private fun SettingsSheetContent(
         accent = palette.primary,
         onClick = onOpenNotificationAccess
     )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ActionTile(
+            icon = Icons.Rounded.FolderOpen,
+            title = if (!localLibrary.folderUri.isNullOrBlank()) localLibrary.folderName else "Music Folder",
+            subtitle = if (localLibrary.tracks.isNotEmpty()) "${localLibrary.tracks.size} local tracks" else "Pick FLAC/MP3 folder",
+            highlight = false,
+            accent = palette.primary,
+            onClick = onPickMusicFolder,
+            modifier = Modifier.weight(1f)
+        )
+        ActionTile(
+            icon = Icons.Rounded.AutoFixHigh,
+            title = "Setup Wizard",
+            subtitle = "Re-run quick setup",
+            highlight = false,
+            accent = palette.primary,
+            onClick = onReopenSetupWizard,
+            modifier = Modifier.weight(1f)
+        )
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ActionTile(
             icon = Icons.Rounded.Wallpaper,

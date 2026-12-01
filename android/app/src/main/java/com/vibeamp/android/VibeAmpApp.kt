@@ -3,6 +3,7 @@ package com.vibeamp.android
 import android.app.Application
 import com.vibeamp.android.audio.AudioCaptureEngine
 import com.vibeamp.android.audio.SystemEqualizerEngine
+import com.vibeamp.android.data.LocalMusicLibraryRepository
 import com.vibeamp.android.data.LyricsRepository
 import com.vibeamp.android.data.SmartLightsBridge
 import com.vibeamp.android.data.VibeLogRepository
@@ -34,6 +35,8 @@ class VibeAmpApp : Application() {
         private set
     lateinit var smartLightsBridge: SmartLightsBridge
         private set
+    lateinit var localMusicLibrary: LocalMusicLibraryRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -43,6 +46,7 @@ class VibeAmpApp : Application() {
         lyricsRepository = LyricsRepository()
         vibeLogRepository = VibeLogRepository(this)
         smartLightsBridge = SmartLightsBridge()
+        localMusicLibrary = LocalMusicLibraryRepository(this)
 
         // Bind Glance Home Screen Widget live updates whenever TrackInfo changes
         mediaRepository.onWidgetRefreshNeeded = {

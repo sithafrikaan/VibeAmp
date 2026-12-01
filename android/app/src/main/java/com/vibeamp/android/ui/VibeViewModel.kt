@@ -8,6 +8,9 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vibeamp.android.VibeAmpApp
+import com.vibeamp.android.data.DetectedMusicApp
+import com.vibeamp.android.data.InstalledMusicScanner
+import com.vibeamp.android.data.LocalAudioTrack
 import com.vibeamp.android.media.VibeMediaNotificationListener
 import com.vibeamp.android.media.VibePlaybackService
 import com.vibeamp.android.model.AmbientVisualMode
@@ -24,6 +27,7 @@ import com.vibeamp.android.model.ThemePaletteMode
 import com.vibeamp.android.model.VisualizerMode
 import com.vibeamp.android.model.VuStyle
 import com.vibeamp.android.visualizers.MilkDropCommand
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ActiveSheet { NONE, EQ, PLAYER, LYRICS, VIBE_LOG, SETTINGS, PRESETS }
 
@@ -65,6 +70,8 @@ data class VibeUiState(
     val keepScreenOn: Boolean = true,
     val activeSheet: ActiveSheet = ActiveSheet.NONE,
     val pendingPermissionDialog: PermissionDialogType = PermissionDialogType.NONE,
+    val showSetupWizard: Boolean = false,
+    val detectedMusicApps: List<DetectedMusicApp> = emptyList(),
     val hasAudioPermission: Boolean = false,
     val hasNotificationAccess: Boolean = false,
     val lyrics: List<LyricLine> = emptyList(),
@@ -90,6 +97,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     val eqState = app.equalizerEngine.eqState
     val vibeLog = app.vibeLogRepository.snapshot
     val smartLightConfig = app.smartLightsBridge.config
+    val localLibrary = app.localMusicLibrary.state
 
     private var savedMilkPresetToRestore: String? = null
     private val _ui: MutableStateFlow<VibeUiState>
@@ -119,11 +127,21 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         refreshPermissions()
+        scanInstalledMusicAppsAsync()
         startPositionAndLogTicker()
         observeTrackForLyrics()
         observeAudioForLights()
         restartAutoCycleJob(initial.autoCycleSeconds)
         scheduleHudAutoHide()
+    }
+
+    private fun scanInstalledMusicAppsAsync() {
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                InstalledMusicScanner.scanInstalledApps(app)
+            }
+            _ui.update { it.copy(detectedMusicApps = found) }
+        }
     }
 
     private fun loadPersistedUiState(): VibeUiState {
@@ -159,6 +177,14 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
             legacyMilkPrefs.getInt("hud_auto_hide_sec", 5)
         }
 
+        val onboardingDone = prefs.getBoolean("onboarding_completed", false)
+        val alreadySetUp = app.audioCaptureEngine.hasRecordPermission() &&
+            VibeMediaNotificationListener.isNotificationAccessEnabled(app)
+        if (!onboardingDone && alreadySetUp) {
+            // Existing v3.0 upgraders who already connected permissions don't get nagged on upgrade
+            prefs.edit().putBoolean("onboarding_completed", true).apply()
+        }
+
         return VibeUiState(
             layoutMode = layout,
             visualizerMode = activeVis,
@@ -176,6 +202,7 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
             vuStyle = vu,
             themeMode = theme,
             keepScreenOn = prefs.getBoolean("keep_screen_on", true),
+            showSetupWizard = !onboardingDone && !alreadySetUp,
             dockStageWeight = prefs.getFloat("dock_stage_weight", 0.56f).coerceIn(0.32f, 0.72f)
         )
     }
@@ -193,6 +220,33 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissPermissionDialog() {
         _ui.update { it.copy(pendingPermissionDialog = PermissionDialogType.NONE) }
         scheduleHudAutoHide()
+    }
+
+    fun completeSetupWizard() {
+        prefs.edit().putBoolean("onboarding_completed", true).apply()
+        _ui.update { it.copy(showSetupWizard = false, hudVisible = true) }
+        scheduleHudAutoHide()
+    }
+
+    fun reopenSetupWizard() {
+        hudAutoHideJob?.cancel()
+        scanInstalledMusicAppsAsync()
+        _ui.update { it.copy(activeSheet = ActiveSheet.NONE, showSetupWizard = true) }
+    }
+
+    fun onMusicFolderPicked(treeUri: Uri) {
+        app.localMusicLibrary.setMusicFolder(treeUri)
+        showToast("Scanning local music folder...")
+    }
+
+    fun rescanMusicFolder() {
+        app.localMusicLibrary.rescanCurrentFolder()
+        showToast("Rescanning music folder...")
+    }
+
+    fun launchDetectedMusicApp(packageName: String) {
+        val ok = InstalledMusicScanner.launchApp(app, packageName)
+        if (!ok) showToast("Could not open app")
     }
 
     fun onMilkPresetsReady(presets: List<String>, initialName: String) {
@@ -448,7 +502,8 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
             !st.hudVisible ||
             st.hudAutoHideSeconds <= 0 ||
             st.activeSheet != ActiveSheet.NONE ||
-            st.pendingPermissionDialog != PermissionDialogType.NONE
+            st.pendingPermissionDialog != PermissionDialogType.NONE ||
+            st.showSetupWizard
         ) {
             return
         }
@@ -548,6 +603,21 @@ class VibeViewModel(application: Application) : AndroidViewModel(application) {
             }
             VibePlaybackService.instance?.playStation(station)
             showToast("Streaming ${station.name}")
+        }
+    }
+
+    fun playLocalLibraryTracks(tracks: List<LocalAudioTrack>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (tracks.isEmpty()) return
+        ensurePlaybackServiceStarted()
+        viewModelScope.launch {
+            var retries = 0
+            while (VibePlaybackService.instance == null && retries < 40) {
+                delay(50)
+                retries++
+            }
+            VibePlaybackService.instance?.playLocalLibrary(tracks, startIndex, shuffle)
+            val label = if (shuffle) "Shuffling ${tracks.size} local tracks" else tracks.getOrNull(startIndex)?.title ?: "Playing local track"
+            showToast(label)
         }
     }
 

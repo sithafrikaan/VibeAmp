@@ -59,6 +59,7 @@ fun VibeAmpRootScreen(
     onOpenLiveWallpaperPicker: () -> Unit,
     onOpenDreamSettings: () -> Unit,
     onPickLocalFiles: () -> Unit,
+    onPickMusicFolder: () -> Unit,
     onEnterPipMode: () -> Unit
 ) {
     val ui by viewModel.ui.collectAsState()
@@ -69,6 +70,7 @@ fun VibeAmpRootScreen(
     val vibeLog by viewModel.vibeLog.collectAsState()
     val captureSource by viewModel.captureSource.collectAsState()
     val lightConfig by viewModel.smartLightConfig.collectAsState()
+    val localLibrary by viewModel.localLibrary.collectAsState()
 
     if (isInPipMode) {
         PipGhostMiniBar(
@@ -403,6 +405,7 @@ fun VibeAmpRootScreen(
             vibeLog = vibeLog,
             captureSource = captureSource,
             lightConfig = lightConfig,
+            localLibrary = localLibrary,
             onDismiss = viewModel::closeSheet,
             onSetEqEnabled = viewModel::setEqEnabled,
             onSetEqThreeBand = viewModel::setEqThreeBand,
@@ -412,6 +415,10 @@ fun VibeAmpRootScreen(
             onApplyEqPreset = viewModel::applyEqPreset,
             onResetEq = viewModel::resetEqFlat,
             onPickLocalFiles = onPickLocalFiles,
+            onPickMusicFolder = onPickMusicFolder,
+            onRescanMusicFolder = viewModel::rescanMusicFolder,
+            onPlayLocalLibrary = viewModel::playLocalLibraryTracks,
+            onLaunchMusicApp = viewModel::launchDetectedMusicApp,
             onPlayStation = viewModel::playRadioStation,
             onReturnToSystemAudio = viewModel::stopLocalDeckAndReturnToSystem,
             onSelectMilkPreset = viewModel::selectMilkPresetByName,
@@ -427,6 +434,7 @@ fun VibeAmpRootScreen(
             onToggleKeepScreenOn = viewModel::toggleKeepScreenOn,
             onRequestAudioPermission = { viewModel.showPermissionDialog(PermissionDialogType.AUDIO) },
             onOpenNotificationAccess = { viewModel.showPermissionDialog(PermissionDialogType.MEDIA_ACCESS) },
+            onReopenSetupWizard = viewModel::reopenSetupWizard,
             onOpenLiveWallpaperPicker = onOpenLiveWallpaperPicker,
             onOpenDreamSettings = onOpenDreamSettings,
             onEnterPipMode = onEnterPipMode,
@@ -434,6 +442,21 @@ fun VibeAmpRootScreen(
             onTestSmartLights = viewModel::testSmartLights,
             onSeekMs = viewModel::seekTo
         )
+
+        // First-Run Consumer Setup Wizard (runs once on fresh install, re-runnable anytime from Settings)
+        if (ui.showSetupWizard) {
+            FirstRunSetupWizard(
+                detectedApps = ui.detectedMusicApps,
+                hasAudioPermission = ui.hasAudioPermission,
+                hasNotificationAccess = ui.hasNotificationAccess,
+                localLibrary = localLibrary,
+                palette = palette,
+                onRequestAudioPermission = onRequestAudioPermission,
+                onOpenNotificationAccess = onOpenNotificationAccess,
+                onPickMusicFolder = onPickMusicFolder,
+                onComplete = viewModel::completeSetupWizard
+            )
+        }
 
         // Crystal-Clear Privacy Explanation Dialog BEFORE triggering Android's system permission prompt
         PermissionPrivacyDialog(

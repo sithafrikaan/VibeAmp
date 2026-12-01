@@ -19,6 +19,30 @@
         android:name="android.software.live_wallpaper"
         android:required="false" />
 
+    <!-- Play-Store compliant explicit music/streaming app discovery (NO QUERY_ALL_PACKAGES!) -->
+    <queries>
+        <package android:name="com.spotify.music" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.aspiro.tidal" />
+        <package android:name="com.amazon.mp3" />
+        <package android:name="com.soundcloud.android" />
+        <package android:name="tv.plex.labs.plexamp" />
+        <package android:name="com.maxmpz.audioplayer" />
+        <package android:name="org.videolan.vlc" />
+        <package android:name="com.deezer.android.app" />
+        <package android:name="com.qobuz.music" />
+        <package android:name="com.pandora.android" />
+        <package android:name="com.bandcamp.android" />
+        <package android:name="au.com.shiftyjelly.pocketcasts" />
+        <package android:name="com.bambuna.podcastaddict" />
+        <package android:name="com.sec.android.app.music" />
+        <package android:name="com.neutroncode.mp" />
+        <package android:name="com.hiby.music" />
+        <package android:name="com.extreamsd.usbaudioplayerpro" />
+        <package android:name="com.foobar2000.foobar2000" />
+    </queries>
+
     <application
         android:name=".VibeAmpApp"
         android:allowBackup="true"

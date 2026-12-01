@@ -51,6 +51,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val folderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            viewModel.onMusicFolderPicked(treeUri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -114,6 +129,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onPickLocalFiles = {
                         audioPickerLauncher.launch(arrayOf("audio/*"))
+                    },
+                    onPickMusicFolder = {
+                        folderPickerLauncher.launch(null)
                     },
                     onEnterPipMode = {
                         try {
