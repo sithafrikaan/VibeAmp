@@ -23,12 +23,20 @@ npm-debug.log*
 window-bounds.json
 *.bak
 
-# Android Native Build Outputs
+# Android Native Build Outputs & Signing Secrets
 android/.gradle/
 android/build/
 android/app/build/
+android/.cxx/
+android/captures/
 android/local.properties
 android/.idea/
 android/*.iml
 releases/*.apk
 releases/*.aab
+*.jks
+*.keystore
+*.p12
+*.pepk
+.env
+.env.*
